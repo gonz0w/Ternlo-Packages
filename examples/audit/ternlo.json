@@ -1,0 +1,8 @@
+{
+  "name": "audit_example",
+  "version": "0.1.0",
+  "dependencies": {"audit": "0.1.0"},
+  "workspace": ["audit"],
+  "allow": {"audit": []},
+  "capabilities": []
+}

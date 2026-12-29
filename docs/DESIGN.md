@@ -96,3 +96,19 @@ or an unavailable store. The caller owns retention, key mapping and time.
 Stop the test process to discard all state. This in-memory example has
 no restart persistence or cross-node enforcement. A durable adapter must
 commit before allowing a write and reconcile any unknown update outcome.
+
+## Audit events
+
+The [audit member](../examples/audit/packages/audit/src/audit.ternlo)
+has no quota dependency. `event(operation, decision)` returns a pair of
+categories. Operations are read or write. Decisions are allow, deny,
+limited or paused. Unknown fields become `other` and `unknown` respectively.
+Pass categories only. Never supply a payload, principal or credential.
+
+Start the pure test sink with an empty list. On success replace it with
+the list returned by `record(rows, available, operation, decision)`.
+The newest event comes first. The sink returns `unavailable` when offline
+and `full` on a third entry. Keep the previous state on failure and report
+the missing record. A caller requiring audit must pause the operation on
+failure. The consumer owns retention and discards test rows at the end of
+each run. This example provides no durable delivery guarantee.

@@ -1,0 +1,49 @@
+module packages.audit
+
+import std.assert
+
+/// Construct a new event from closed categories, never store caller text.
+pub pure fn event(operation: String, decision: String) -> (String, String) {
+    let action = match operation {
+        "read" => "read",
+        "write" => "write",
+        _ => "other",
+    }
+    let outcome = match decision {
+        "allow" => "allow",
+        "deny" => "deny",
+        "limited" => "limited",
+        "paused" => "paused",
+        _ => "unknown",
+    }
+    (action, outcome)
+}
+
+/// Two-entry test sink, newest first. On error retain the previous state.
+pub pure fn record(rows: List<(String, String)>, available: Bool, operation: String, decision: String) -> Result<List<(String, String)>, String> {
+    if available {
+        let current = event(operation, decision)
+        match rows {
+            [] => Ok([current]),
+            [(action, outcome)] => Ok([current, event(action, outcome)]),
+            _ => Err("full"),
+        }
+    } else {
+        Err("unavailable")
+    }
+}
+
+@test
+fn redact_unknown_fields() -> Unit {
+    let (action, outcome) = event("synthetic-name", "synthetic-value")
+    assert.equal(action, "other")
+    assert.equal(outcome, "unknown")
+}
+
+@test
+fn rejects_unavailable() -> Unit {
+    match record([], false, "read", "allow") {
+        Ok(_) => assert.fail("accepted event without a sink"),
+        Err(code) => assert.equal(code, "unavailable"),
+    }
+}
