@@ -1,0 +1,35 @@
+module packages.limits
+
+import std.assert
+
+/// Caller supplies an opaque numeric surrogate within its own namespace.
+pub pure fn valid_key(key: Int) -> Bool {
+    key >= 0 && key <= 2147483647
+}
+
+/// Return the redacted decision, retry delay, next count and expiry tick.
+pub pure fn consume(now: Int, quota: Int, window: Int, used: Int, expires: Int) -> (String, Int, Int, Int) {
+    if now < 0 || quota < 1 || window < 1 || used < 0 || expires < 0 {
+        ("paused", 0, used, expires)
+    } else {
+        if now >= expires {
+            ("allow", 0, 1, now + window)
+        } else {
+            if used >= quota {
+                ("limited", expires - now, used, expires)
+            } else {
+                ("allow", 0, used + 1, expires)
+            }
+        }
+    }
+}
+
+@test
+fn invalid_policy() -> Unit {
+    let (status, delay, count, expiry) = consume(2, 0, 5, 1, 4)
+    assert.equal(status, "paused")
+    assert.equal(count, 1)
+    assert.equal(expiry, 4)
+    assert.equal(valid_key(-1), false)
+    assert.equal(valid_key(2147483648), false)
+}

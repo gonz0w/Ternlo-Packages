@@ -98,3 +98,30 @@ run `python3 -B tools/check_migrations.py` with explicit disposable cluster
 and cleanup authority. Expect role denial, interrupted upgrade recovery,
 repeatable migration, drift rejection and successful cleanup. Do not use
 an existing server.
+
+## Quota example
+
+Use the same pinned compiler and lock review procedure as validation,
+with `examples/limits` as the project path. Review the source and lock
+before supplying the digest. Expect only the limits member and its
+consumer, with no grants. Check free space and reserve 1 MiB for
+the dedicated build under the workspace ceiling.
+
+```sh
+ternlo pkg review examples/limits
+ternlo pkg approve examples/limits REVIEWED_SHA256
+```
+
+Routine checks use the existing local approval.
+
+```sh
+ternlo format --check examples/limits
+ternlo check examples/limits
+ternlo test examples/limits
+ternlo build --out .work/limits examples/limits
+ternlo verify examples/limits .work/limits
+elixir -pa .work/limits examples/limits/check.exs
+```
+
+Expect two tests and three admissions out of twelve concurrent attempts.
+The [example store](examples/limits/check.exs) uses synthetic values only.

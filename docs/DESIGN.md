@@ -77,3 +77,22 @@ affected dependants and a clean consumer, including rejection of incompatible
 ranges. Record any changed grants and review the exact dependency graph.
 Recover by restoring the prior reviewed lock and compatible inputs. Database
 recovery requires a separately verified data plan. No automatic publishing.
+
+## Fixed-window quotas
+
+The standalone [limits member](../examples/limits/packages/limits/src/limits.ternlo)
+takes a trusted nondecreasing tick, a positive quota and window duration,
+and a stored count and expiry. Start with two zeros. The first admission
+opens a window. At expiry a new window starts. A limited decision returns
+the remaining ticks. Only `allow` permits a write. A paused decision has
+no retry estimate. Keep policy and tick units consistent for a key.
+
+The [local adapter](../examples/limits/check.exs) serializes each transition
+and exposes only the decision and retry delay. Callers supply nonnegative
+31-bit surrogate IDs scoped by account or network. Never supply credentials
+or raw addresses. The adapter holds two active keys and evicts expired rows
+on the next valid update. It pauses on capacity, invalid keys, clock regression
+or an unavailable store. The caller owns retention, key mapping and time.
+Stop the test process to discard all state. This in-memory example has
+no restart persistence or cross-node enforcement. A durable adapter must
+commit before allowing a write and reconcile any unknown update outcome.

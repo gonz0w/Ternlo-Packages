@@ -1,0 +1,8 @@
+{
+  "name": "limits_example",
+  "version": "0.1.0",
+  "dependencies": {"limits": "0.1.0"},
+  "workspace": ["limits"],
+  "allow": {"limits": []},
+  "capabilities": []
+}
