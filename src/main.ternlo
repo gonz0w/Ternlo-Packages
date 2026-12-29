@@ -1,0 +1,21 @@
+module example.main
+
+import packages.validation
+import std.assert
+
+pub pure fn main() -> Bool {
+    let accepted = match validation.positive("page", 1) {
+        Ok(value) => value == 1,
+        Err(_) => false,
+    }
+    let rejected = match validation.positive("page", 0) {
+        Ok(_) => false,
+        Err((path, code)) => path == "page" && code == "positive",
+    }
+    accepted && rejected
+}
+
+@test
+fn page_boundary() -> Unit {
+    assert.equal(main(), true)
+}

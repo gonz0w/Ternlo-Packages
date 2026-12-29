@@ -1,0 +1,8 @@
+{
+  "name": "validation_cli",
+  "version": "0.1.0",
+  "dependencies": {"validation": "0.1.0"},
+  "capabilities": [],
+  "workspace": ["validation"],
+  "allow": {"validation": []}
+}

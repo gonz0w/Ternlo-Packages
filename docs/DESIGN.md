@@ -2,18 +2,25 @@
 
 ## First consumer
 
-Build a tiny validation library and consume it from a separate CLI workspace.
-Use one valid value and one rejected value. Return a field path and stable error
-code, leaving localized messages and rendering to callers. The consumer should
-declare only validation, require no effects and resolve from reviewed offline
-inputs. Record the exact supported toolchain and working commands in the first
-implementation. No browser, database, registry service or journal is needed.
+The [root CLI](../ternlo.json) pins the local [validation
+member](../packages/validation/ternlo.json) at 0.1.0. Each owns its own SemVer
+version. This repository maintains the library. The CLI owns the field name,
+the example values and how to handle an error. Neither requests any capability.
+Both import the compiler's standard assertions for tests.
 
-Use the accepted Ternlo package guide to verify the manifest, workspace resolution,
-capability allowlist, lock and approval workflow. Begin with a root manifest,
-a packages/validation member with its own manifest, source and tests, and an
-isolated consumer fixture. Verify that a changed input invalidates approval.
-Do not regenerate a trusted approval as part of an ordinary test.
+Import `packages.validation` and call the pure function
+`positive(path: String, value: Int) -> Result<Int, (String, String)>`.
+Positive integers return unchanged in `Ok`. Zero and negative integers
+return `Err((path, "positive"))`. The path is a caller-supplied field label.
+Use a stable label free of private data. The library does no parsing,
+translation or rendering.
+
+The [consumer](../src/main.ternlo) checks both outcomes. The
+[offline check](../CONTRIBUTING.md#run-the-validation-example) copies just
+the consumer, library and reviewed workspace inputs to a fresh directory.
+It calls the compiled pure entry point on OTP. The pinned Ternlo launcher
+requires a Grants argument and supervisor and output authority
+([upstream review](https://github.com/gonz0w/Ternlo/issues/13)).
 
 ## Proposed modules
 

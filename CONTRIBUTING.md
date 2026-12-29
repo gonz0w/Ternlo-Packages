@@ -1,9 +1,60 @@
 # Contributing to Ternlo-Packages
 
-Start with [project policy](PROJECT.md). No runtime commands ship yet.
-For the first design task, open [issue 2](https://github.com/gonz0w/Ternlo-Packages/issues/2),
-read its acceptance cases and confirm authorization. Work from a clean branch.
+Start with [project policy](PROJECT.md). Work from a clean branch.
 Keep examples fictional and label proposed interfaces clearly.
+
+## Run the validation example
+
+Tested locally on macOS 27.3 arm64 with OTP 29.0.5, Elixir 1.20.4,
+Mix and Ternlo 0.1.0-dev at
+[24079bb](https://github.com/gonz0w/Ternlo/commit/24079bbf56c95be938c57486985f6b6325459725).
+This is a development fixture. Use Python 3.10+ and a dedicated compiler
+copy. With storage and network approval, prepare the toolchain once
+from the repository root. Check free space and the [storage limits](PROJECT.md#method-and-storage) first.
+
+```sh
+df -h .
+git clone --depth 1 --filter=blob:none --sparse --revision=24079bbf56c95be938c57486985f6b6325459725 https://github.com/gonz0w/Ternlo.git .work/ternlo
+git -C .work/ternlo sparse-checkout set compiler/lib compiler/bin compiler/priv compiler/src
+export PATH="$PWD/.work/ternlo/compiler/bin:$PATH"
+ternlo pkg review .
+```
+
+Use a Git version with `clone --revision` support. In a new shell repeat
+the PATH export. Inspect both manifests, sources, the check script and
+`ternlo.lock` against trusted inputs. Expect just the CLI and its one
+workspace member, empty capabilities and only `std.assert` in standard
+imports. Compare the digest with an independently reviewed value.
+After review, substitute that digest in this one-time local step.
+
+```sh
+ternlo pkg approve . REVIEWED_SHA256
+```
+
+Keep `ternlo.approved` local. For ordinary offline checks, run
+
+```sh
+ternlo format --check .
+ternlo check .
+python3 -B tools/check_validation.py
+```
+
+The script verifies the isolated consumer, runs three tests, builds and
+verifies six artifacts, then calls the CLI on stock OTP. Expect page 1
+to pass, page 0 to fail validation and a changed package to fail lock
+verification. The script also checks that the root denies an output
+capability and rejects validation 0.2.0. It restores the copied inputs
+after each change and verifies the original workspace again.
+Only the two manifests, two source files, lock and local approval are
+copied. Linked inputs and fixtures over 1 MiB are rejected before copying.
+It reserves 16 MiB under the project ceiling and retains up to two
+`.work/validation-*` directories for review. Review holds and obtain
+cleanup authority before removing disposable outputs.
+
+On unexpected drift, stop and inspect the diff. Restore the prior reviewed
+sources, manifests, lock and matching local receipt together. For intentional
+changes, run `ternlo pkg resolve .`, inspect the new diff and repeat review
+before approving the new digest. Ordinary checks never resolve or approve.
 
 ## Documentation and delivery checks
 
@@ -22,9 +73,8 @@ The checker verifies local Markdown file targets and bundle identity. Review
 heading anchors, remote destinations and examples separately. Run on the exact
 candidate and record the revision, outcomes and limits.
 
-For behavior changes first specify passing and rejected cases. Supply the exact
-reproduction, build, focused tests and affected integration checks in this guide
-with the first executable change. Pin dependencies with source, license, review,
+For behavior changes first specify passing and rejected cases. Keep reproduction,
+build, focused tests and affected integration checks current in this guide. Pin dependencies with source, license, review,
 maintenance and removal rationale. Check isolated consumers, denied grants, incompatible versions and lock drift. Run database
 checks only on isolated disposable instances with explicit cleanup authority.
 Missing required evidence blocks the affected acceptance.
