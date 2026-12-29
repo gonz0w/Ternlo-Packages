@@ -1,0 +1,8 @@
+module packages.permissions
+
+/// The host supplies a fresh verified principal and an independently scoped grant.
+pub pure fn allows(principal: (Int, Bool, Bool), grant: (Int, Int, String, Int), resource: Int, action: String, now: Int) -> Bool {
+    let (subject, verified, active) = principal
+    let (holder, target, operation, expires) = grant
+    verified && active && subject > 0 && subject == holder && resource > 0 && resource == target && action != "" && action == operation && now >= 0 && now < expires
+}
