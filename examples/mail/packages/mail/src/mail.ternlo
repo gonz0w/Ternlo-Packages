@@ -1,0 +1,24 @@
+module packages.mail
+
+import std.text
+
+/// Trusted adapters resolve opaque recipient references and own all address fields.
+pub fn deliver(recipient: Int, subject: String, body: String, transport: fn(Int, String, String) -> String) -> String {
+    let approved = subject == "Account notice" || subject == "Delivery update"
+    let size = text.byte_length(body)
+    if recipient <= 0 || recipient > 2147483647 || !approved || size == 0 || size > 4096 {
+        "invalid"
+    } else {
+        match transport(recipient, subject, body) {
+            "accepted" => "accepted",
+            "temporary" => "retry",
+            "permanent" => "failed",
+            _ => "unknown",
+        }
+    }
+}
+
+/// Deterministic local test sink. Discard content immediately.
+pub fn discard(recipient: Int, subject: String, body: String) -> String {
+    "accepted"
+}
