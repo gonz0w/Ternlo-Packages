@@ -34,9 +34,25 @@ for name in inputs:
 if size > 1024**2:
     raise SystemExit("Validation fixture exceeds 1 MiB")
 
+
+def check_manifests(app, member):
+    if app["allow"] != {"validation": []} or app["capabilities"] or member["capabilities"]:
+        raise ValueError("Unexpected authority in validation fixture")
+    if (app["name"] != "validation_cli" or member["name"] != "validation"
+            or app["workspace"] != ["validation"] or member["dependencies"]
+            or app["dependencies"] != {"validation": member["version"]}):
+        raise ValueError("Expected only the exact local validation dependency")
+
+
+app = json.loads((root / "ternlo.json").read_text())
+library = json.loads((root / "packages/validation/ternlo.json").read_text())
+check_manifests(app, library)
 lock = json.loads((root / "ternlo.lock").read_text())
 packages = lock["packages"]
 if (set(packages) != {"validation_cli", "validation"}
+        or lock["root"] != app["name"]
+        or packages["validation_cli"]["dependencies"] != app["dependencies"]
+        or packages["validation"]["origin"] != "workspace"
         or packages["validation"]["dependencies"]
         or any(p["capabilities"] for p in packages.values())
         or lock["stdlib"]["web"] or lock["web_inputs"]):
@@ -75,6 +91,17 @@ def expect_rejection(path, changed, diagnostic):
         path.write_bytes(original)
 
 
+# An unused allowance can be broader than the actual locked requests.
+try:
+    check_manifests(dict(app, allow={"validation": ["output"]}), library)
+except ValueError as error:
+    print(f"Rejected as expected: {error}", flush=True)
+else:
+    raise SystemExit("Accepted an unused output allowance")
+
+expect_rejection(consumer / "ternlo.approved", b"0" * 64 + b"\n", "review and approve lock")
+expect_rejection(consumer / "ternlo.json", json.dumps(dict(app, dependencies={})).encode(),
+                 "unreachable workspace or lock entry")
 member = consumer / "packages/validation"
 source = member / "src/validation.ternlo"
 expect_rejection(source, source.read_bytes() + b"\n// synthetic drift\n", "lock mismatch")
