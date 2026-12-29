@@ -5,9 +5,13 @@ Keep examples fictional and label proposed interfaces clearly.
 
 ## Run the validation example
 
-Tested locally on macOS 27.3 arm64 with OTP 29.0.5, Elixir 1.20.4,
-Mix and Ternlo 0.1.0-dev at
-[24079bb](https://github.com/gonz0w/Ternlo/commit/24079bbf56c95be938c57486985f6b6325459725).
+The offline check covers this local configuration only.
+
+| Ternlo | OTP | Elixir and Mix | Host |
+| --- | --- | --- | --- |
+| 0.1.0-dev [24079bb](https://github.com/gonz0w/Ternlo/commit/24079bbf56c95be938c57486985f6b6325459725) | 29.0.5 | 1.20.4 | macOS 27.3 arm64 |
+
+
 This is a development fixture. Use Python 3.10+ and a dedicated compiler
 copy. With storage and network approval, prepare the toolchain once
 from the repository root. Check free space and the [storage limits](PROJECT.md#method-and-storage) first.
@@ -42,8 +46,10 @@ python3 -B tools/check_validation.py
 The script verifies the isolated consumer, runs five tests, builds and
 verifies six artifacts, then calls the CLI on stock OTP. Expect page 1
 to pass, page 0 to fail validation and a changed package to fail lock
-verification. The script also checks that the root denies an output
-capability and rejects validation 0.3.0. It restores the copied inputs
+verification. The script checks both manifests against the exact local
+dependency and zero grant budget. It rejects an unused output allowance,
+a mismatched receipt, an unrequested workspace member, a requested output
+capability and incompatible validation 0.3.0. It restores the copied inputs
 after each change and verifies the original workspace again.
 Only the two manifests, two source files, lock and local approval are
 copied. Linked inputs and fixtures over 1 MiB are rejected before copying.
