@@ -225,3 +225,7 @@ that an old exact requirement rejects the new member. It retains up to
 two rehearsal directories for review. Obtain cleanup authority before
 retiring them. Missing history or approvals require reviewed inputs.
 Do not approve a new digest merely to pass the rehearsal.
+
+## Candidate verification
+
+Run the [offline rehearsal](docs/MAINTENANCE.md#local-rehearsal) after preparing the five preview builds.
