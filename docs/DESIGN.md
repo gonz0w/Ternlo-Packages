@@ -145,3 +145,27 @@ Only a definite temporary refusal yields `retry`. A permanent refusal
 yields `failed`. Check `invalid` inputs before resubmitting. Reconcile
 `unknown` with the transport before any retry. An accepted handoff does
 not prove receipt. Consumers own retry budgets and idempotency.
+
+## Optional transactional outbox
+
+The [PostgreSQL prototype](../examples/jobs/outbox.sql) uses one immutable
+account notice per synthetic item ID. Insert the item and its event in the
+same transaction. The event ID is the idempotency key. Never reuse it for
+different content. Resolve the destination privately at delivery time.
+The fixture uses a migration owner for testing only. A deployed worker
+would need a separately reviewed, restricted execution role.
+
+Claim one due event and commit before calling the local transport.
+Use the returned event ID and attempt number to finish. Stale completions
+cannot update another attempt. A definite temporary refusal allows at most
+three total attempts, waiting one then two caller-supplied ticks. Never
+start another attempt at or beyond expiry. Expired pending rows remain
+ineligible. The owner retains terminal rows through the replay window
+and controls later cleanup.
+
+An interrupted worker may leave a row in sending state. Quarantine it
+like an unknown outcome. Reconcile against the transport by event ID
+before an operator records the verified result. If the outcome cannot
+be determined, leave it on hold. Never automatically replay an ambiguous
+handoff. This fixture demonstrates a clean restart and a local discard
+sink. It cannot establish crash durability or exactly-once delivery.

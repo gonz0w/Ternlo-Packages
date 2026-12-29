@@ -5,6 +5,11 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--outbox", action="store_true")
+args = parser.parse_args()
 
 root = Path(__file__).resolve().parents[1]
 sql = root / "examples/migrations"
@@ -95,6 +100,14 @@ try:
     query(owner, "-c", "UPDATE fixture.revision SET version=2")
     query(app, "-f", inspect)
     print("Schema, privilege and version drift rejected and original state restored")
+    if args.outbox:
+        from check_outbox import exercise
+
+        def restart():
+            command("pg_ctl", "-D", data, "-l", run / "server.log", "-w", "-t", "15",
+                    "-m", "fast", "restart", check=True)
+
+        exercise(query, owner, restart, root)
 finally:
     if (data / "postmaster.pid").exists():
         command("pg_ctl", "-D", data, "-w", "-t", "15", "-m", "fast", "stop", check=True)
