@@ -29,3 +29,5 @@ missing language support.
 
 Original work uses the [BSD 3-Clause License](LICENSE). The
 [Agent Temper bundle](.agent-temper/SOURCE.md) retains its own notice.
+
+See the [maintenance checklist](docs/MAINTENANCE.md) for local candidate verification and release boundaries.
