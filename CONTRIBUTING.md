@@ -89,3 +89,12 @@ Link the issue and describe scope, exclusions, checks and rollback in the PR.
 Use GitHub closing keywords only for fully satisfied implementation work.
 After independent review and integration reconcile issue states and blockers.
 See [security guidance](SECURITY.md) before posting logs or examples.
+
+## PostgreSQL examples
+
+Run the [offline checked SQL probe](docs/CAPABILITIES.md#checked-postgresql-plans)
+for query changes. For the [migration fixture](examples/migrations/README.md)
+run `python3 -B tools/check_migrations.py` with explicit disposable cluster
+and cleanup authority. Expect role denial, interrupted upgrade recovery,
+repeatable migration, drift rejection and successful cleanup. Do not use
+an existing server.
