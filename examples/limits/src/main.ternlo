@@ -1,0 +1,15 @@
+module example.limits
+
+import packages.limits
+import std.assert
+
+@test
+fn window_boundary() -> Unit {
+    let (status, retry, count, expiry) = limits.consume(9, 2, 10, 2, 10)
+    assert.equal(status, "limited")
+    assert.equal(retry, 1)
+    let (next, wait, used, until) = limits.consume(10, 2, 10, count, expiry)
+    assert.equal(next, "allow")
+    assert.equal(used, 1)
+    assert.equal(until, 20)
+}
