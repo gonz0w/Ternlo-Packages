@@ -169,3 +169,19 @@ before an operator records the verified result. If the outcome cannot
 be determined, leave it on hold. Never automatically replay an ambiguous
 handoff. This fixture demonstrates a clean restart and a local discard
 sink. It cannot establish crash durability or exactly-once delivery.
+
+## Independent upgrades
+
+Pin each preview dependency exactly. Treat a change in the minor version
+of a 0.x library as requiring explicit compatibility review. Review interface,
+error behavior, transitive dependencies, runtime pin and grants separately.
+Do not assume compatibility from matching names or a successful build.
+
+For example, the validation CLI moved from 0.1.0 to 0.2.0 by updating the
+member and its exact requirement together. It kept the page check and added
+a multilingual name check using the new API. The limits service stayed on
+0.1.0 with its own lock. Neither consumer requested a new grant. The
+[rehearsal](../CONTRIBUTING.md#rehearse-an-independent-upgrade) runs each
+consumer in a fresh local workspace under `.work/`. Roll back
+the CLI source, manifest, member, lock and approval as a unit. A rollback
+of code alone does not restore a database.

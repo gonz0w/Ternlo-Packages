@@ -201,3 +201,27 @@ Expect the migration checks plus commit and rollback across a restart,
 a temporary refusal then local acceptance, duplicate suppression, stale
 completion denial, expiry, retry exhaustion and an unknown outcome hold.
 The default migration command does not require mail or start this scenario.
+
+## Rehearse an independent upgrade
+
+Use a full local Git history and the pinned compiler above. Keep the
+reviewed receipts for the root validation 0.2.0 and limits 0.1.0 examples.
+Reserve 8 MiB per rehearsal under the project ceiling. Prepare the historic
+CLI once, inspect the extracted source and manifests against e674730,
+and check the original digest in the review evidence for issue 2.
+
+```sh
+python3 -B tools/check_upgrades.py --prepare
+ternlo pkg review .work/validation-baseline
+ternlo pkg approve .work/validation-baseline REVIEWED_SHA256
+```
+
+Review the three Git snapshots named in [the runner](tools/check_upgrades.py),
+including the limits adapter outside its lock. Run
+`python3 -B tools/check_upgrades.py` without the preparation flag for normal
+checks. Five fresh directories exercise the original CLI, quota service,
+upgraded CLI, restored CLI and unchanged service. The runner also checks
+that an old exact requirement rejects the new member. It retains up to
+two rehearsal directories for review. Obtain cleanup authority before
+retiring them. Missing history or approvals require reviewed inputs.
+Do not approve a new digest merely to pass the rehearsal.
