@@ -12,7 +12,15 @@ pub pure fn main() -> Bool {
         Ok(_) => false,
         Err((path, code)) => path == "page" && code == "positive",
     }
-    accepted && rejected
+    let valid_name = match validation.required_text("name", "猫", 3, 1) {
+        Ok(value) => value == "猫",
+        Err(_) => false,
+    }
+    let invalid_name = match validation.required_text("name", "猫", 2, 1) {
+        Ok(_) => false,
+        Err((path, code)) => path == "name" && code == "max_bytes",
+    }
+    accepted && rejected && valid_name && invalid_name
 }
 
 @test

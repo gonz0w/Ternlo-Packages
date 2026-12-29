@@ -82,6 +82,6 @@ manifest = member / "ternlo.json"
 package = json.loads(manifest.read_text())
 expect_rejection(manifest, json.dumps(dict(package, capabilities=["output"])).encode(),
                  "capability policy denies validation")
-expect_rejection(manifest, json.dumps(dict(package, version="0.2.0")).encode(),
+expect_rejection(manifest, json.dumps(dict(package, version="0.3.0")).encode(),
                  "unsatisfied dependency validation")
 check("ternlo", "pkg", "verify", "consumer")
