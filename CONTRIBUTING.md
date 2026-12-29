@@ -125,3 +125,26 @@ elixir -pa .work/limits examples/limits/check.exs
 
 Expect two tests and three admissions out of twelve concurrent attempts.
 The [example store](examples/limits/check.exs) uses synthetic values only.
+
+## Audit example
+
+Follow the [validation setup](#run-the-validation-example) and review
+`examples/audit` independently. Expect only audit and its consumer with
+no capabilities or quota storage. After inspecting the sources and lock,
+approve the reviewed digest locally once.
+
+```sh
+ternlo pkg review examples/audit
+ternlo pkg approve examples/audit REVIEWED_SHA256
+```
+
+Reserve 1 MiB for the dedicated build within the project ceiling.
+Routine checks should pass three tests and verify six artifacts.
+
+```sh
+ternlo format --check examples/audit
+ternlo check examples/audit
+ternlo test examples/audit
+ternlo build --out .work/audit examples/audit
+ternlo verify examples/audit .work/audit
+```

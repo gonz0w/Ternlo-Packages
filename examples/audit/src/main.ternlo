@@ -1,0 +1,26 @@
+module example.audit
+
+import packages.audit
+import std.assert
+
+pure fn fill() -> List<(String, String)> ! String {
+    let initial = audit.record([], true, "read", "allow")?
+    audit.record(initial, true, "write", "deny")?
+}
+
+@test
+fn independent_buffer() -> Unit {
+    match fill() {
+        Err(_) => assert.fail("failed to record two decisions"),
+        Ok(rows) => {
+            match rows {
+                [("write", "deny"), ("read", previous)] => assert.equal(previous, "allow"),
+                _ => assert.fail("incorrect event order"),
+            }
+            match audit.record(rows, true, "read", "limited") {
+                Ok(_) => assert.fail("accepted overflow"),
+                Err(code) => assert.equal(code, "full"),
+            }
+        },
+    }
+}
