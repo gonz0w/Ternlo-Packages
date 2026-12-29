@@ -1,0 +1,29 @@
+# Ternlo Packages
+
+A workspace for independently versioned Ternlo libraries. A command-line tool
+should be able to validate input without pulling in an HTTP server. A service
+should be able to use scoped queries without installing an identity provider.
+
+**Design stage.** No package has been released. Start with
+[the standalone package exercise](https://github.com/gonz0w/Ternlo-Packages/issues/2).
+Read the [design](docs/DESIGN.md), [security boundaries](SECURITY.md),
+[project policy](PROJECT.md) and [contribution checks](CONTRIBUTING.md).
+
+## Delivery outcomes
+
+- [P1 · Workspace and validation](https://github.com/gonz0w/Ternlo-Packages/milestone/1) — One standalone library builds, tests and resolves from a clean consumer with no Web dependency.
+- [P2 · Data access](https://github.com/gonz0w/Ternlo-Packages/milestone/2) — Scoped PostgreSQL queries and migrations work in an isolated consumer with bounded recovery.
+- [P3 · Identity and access](https://github.com/gonz0w/Ternlo-Packages/milestone/3) — A non-browser consumer demonstrates revocable sessions, identity and resource authorization.
+- [P4 · Application services](https://github.com/gonz0w/Ternlo-Packages/milestone/4) — Quotas, audit, jobs, mail and independent account review have reproducible acceptance evidence.
+- [P5 · Consumption and maintenance](https://github.com/gonz0w/Ternlo-Packages/milestone/5) — Two independent consumers demonstrate version upgrades, recovery and reviewed release inputs.
+
+[GitHub Issues](https://github.com/gonz0w/Ternlo-Packages/issues) tracks active
+work and dependencies. [Ternlo Web](https://github.com/gonz0w/Ternlo-Web) owns
+browser integration. This workspace must be usable independently of Web and any
+reference application. Follow [capability review](docs/CAPABILITIES.md) for
+missing language support.
+
+## License
+
+Original work uses the [BSD 3-Clause License](LICENSE). The
+[Agent Temper bundle](.agent-temper/SOURCE.md) retains its own notice.
