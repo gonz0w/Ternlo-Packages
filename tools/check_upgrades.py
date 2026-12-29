@@ -54,7 +54,16 @@ def extract(dest, snapshot):
 
 def install(dest, snapshot):
     extract(dest, snapshot)
-    shutil.copyfile(snapshot[3] / "ternlo.approved", dest / "ternlo.approved")
+    receipt = snapshot[3] / "ternlo.approved"
+    if (receipt.resolve() != receipt or not receipt.is_file()
+            or receipt.stat().st_size != 65):
+        raise SystemExit("Expected an unlinked 65-byte approval receipt")
+    digest = sha256((dest / "ternlo.lock").read_bytes()).hexdigest()
+    with receipt.open("rb") as stream:
+        approved = stream.read(66)
+    if approved != (digest + "\n").encode():
+        raise SystemExit("Approval does not match the historical lock")
+    (dest / "ternlo.approved").write_bytes(approved)
     for command in (["pkg", "verify", "."], ["test", "."], ["build", "--out", "build", "."],
                     ["verify", ".", "build"]):
         subprocess.run(["ternlo", *command], cwd=dest, check=True)
