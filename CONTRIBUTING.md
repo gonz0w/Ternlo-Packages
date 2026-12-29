@@ -186,3 +186,18 @@ ternlo verify examples/mail .work/mail
 
 Expect two tests and six verified artifacts. Restore the prior reviewed
 inputs and matching receipt together if verification fails.
+
+## Optional outbox check
+
+With the [mail build](#synchronous-mail-example) verified and explicit
+permission for the [disposable cluster](examples/migrations/README.md),
+including restart and cleanup, run
+
+```sh
+ternlo verify examples/mail .work/mail && python3 -B tools/check_migrations.py --outbox
+```
+
+Expect the migration checks plus commit and rollback across a restart,
+a temporary refusal then local acceptance, duplicate suppression, stale
+completion denial, expiry, retry exhaustion and an unknown outcome hold.
+The default migration command does not require mail or start this scenario.
