@@ -7,6 +7,8 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 work = root / ".work"
+if work.is_symlink():
+    raise SystemExit("Expected a local .work directory")
 work.mkdir(exist_ok=True)
 reserve = 16 * 1024**2
 used = int(subprocess.check_output(["du", "-sk", work]).split()[0]) * 1024
@@ -14,6 +16,23 @@ if used + reserve > 256 * 1024**2 or shutil.disk_usage(work).free < reserve:
     raise SystemExit("Insufficient workspace budget or free space")
 if len(list(work.glob("validation-*"))) >= 2:
     raise SystemExit("Review retained validation runs before starting another")
+
+inputs = (
+    "ternlo.json", "ternlo.lock", "ternlo.approved", "src/main.ternlo",
+    "packages/validation/ternlo.json", "packages/validation/src/validation.ternlo",
+)
+size = 0
+for name in inputs:
+    path = root
+    for part in Path(name).parts:
+        path = path / part
+        if path.is_symlink():
+            raise SystemExit(f"Linked fixture input: {name}")
+    if not path.is_file():
+        raise SystemExit(f"Missing regular fixture input: {name}")
+    size += path.stat().st_size
+if size > 1024**2:
+    raise SystemExit("Validation fixture exceeds 1 MiB")
 
 lock = json.loads((root / "ternlo.lock").read_text())
 packages = lock["packages"]
@@ -26,9 +45,8 @@ if (set(packages) != {"validation_cli", "validation"}
 run = Path(tempfile.mkdtemp(prefix="validation-", dir=work))
 print(f"Retaining {run.name} for review", flush=True)
 consumer = run / "consumer"
-for folder in ("src", "packages/validation"):
-    shutil.copytree(root / folder, consumer / folder)
-for name in ("ternlo.json", "ternlo.lock", "ternlo.approved"):
+for name in inputs:
+    (consumer / name).parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / name, consumer / name)
 
 
@@ -43,15 +61,27 @@ check("ternlo", "verify", "consumer", "build")
 check("erl", "-noshell", "-pa", "build", "-eval", "true = 'example.main':main(), halt(0).")
 print("CLI accepted page 1 and rejected page 0", flush=True)
 
-source = consumer / "packages/validation/src/validation.ternlo"
-original = source.read_bytes()
-try:
-    source.write_bytes(original + b"\n// synthetic dependency drift\n")
-    result = subprocess.run(["ternlo", "pkg", "verify", "consumer"], cwd=run,
-                            capture_output=True, text=True)
-    if result.returncode != 1 or "lock mismatch" not in result.stdout + result.stderr:
-        raise SystemExit(f"Expected lock mismatch, got {result}")
-    print("Changed package rejected", flush=True)
-finally:
-    source.write_bytes(original)
+
+def expect_rejection(path, changed, diagnostic):
+    original = path.read_bytes()
+    try:
+        path.write_bytes(changed)
+        result = subprocess.run(["ternlo", "pkg", "verify", "consumer"], cwd=run,
+                                capture_output=True, text=True)
+        if result.returncode != 1 or diagnostic not in result.stdout + result.stderr:
+            raise SystemExit(f"Expected {diagnostic}, got {result}")
+        print(f"Rejected as expected: {diagnostic}", flush=True)
+    finally:
+        path.write_bytes(original)
+
+
+member = consumer / "packages/validation"
+source = member / "src/validation.ternlo"
+expect_rejection(source, source.read_bytes() + b"\n// synthetic drift\n", "lock mismatch")
+manifest = member / "ternlo.json"
+package = json.loads(manifest.read_text())
+expect_rejection(manifest, json.dumps(dict(package, capabilities=["output"])).encode(),
+                 "capability policy denies validation")
+expect_rejection(manifest, json.dumps(dict(package, version="0.2.0")).encode(),
+                 "unsatisfied dependency validation")
 check("ternlo", "pkg", "verify", "consumer")

@@ -42,7 +42,11 @@ python3 -B tools/check_validation.py
 The script verifies the isolated consumer, runs three tests, builds and
 verifies six artifacts, then calls the CLI on stock OTP. Expect page 1
 to pass, page 0 to fail validation and a changed package to fail lock
-verification. The script restores the copied source and verifies again.
+verification. The script also checks that the root denies an output
+capability and rejects validation 0.2.0. It restores the copied inputs
+after each change and verifies the original workspace again.
+Only the two manifests, two source files, lock and local approval are
+copied. Linked inputs and fixtures over 1 MiB are rejected before copying.
 It reserves 16 MiB under the project ceiling and retains up to two
 `.work/validation-*` directories for review. Review holds and obtain
 cleanup authority before removing disposable outputs.
