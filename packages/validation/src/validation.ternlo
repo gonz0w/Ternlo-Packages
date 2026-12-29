@@ -1,10 +1,40 @@
 module packages.validation
 
 import std.assert
+import std.text
 
 /// Return the positive integer or the caller's field path and a stable code.
 pub pure fn positive(path: String, value: Int) -> Result<Int, (String, String)> {
     if value > 0 { Ok(value) } else { Err((path, "positive")) }
+}
+
+pub pure fn required(path: String, value: String) -> Result<String, (String, String)> {
+    if value == "" { Err((path, "required")) } else { Ok(value) }
+}
+
+pub pure fn max_bytes(path: String, value: String, limit: Int) -> Result<String, (String, String)> {
+    if limit < 0 { Err((path, "invalid_limit")) } else {
+        if text.byte_length(value) > limit { Err((path, "max_bytes")) } else { Ok(value) }
+    }
+}
+
+pub pure fn max_scalars(path: String, value: String, limit: Int) -> Result<String, (String, String)> {
+    if limit < 0 { Err((path, "invalid_limit")) } else {
+        if text.scalar_count(value) > limit { Err((path, "max_scalars")) } else { Ok(value) }
+    }
+}
+
+/// Check the byte budget before counting Unicode scalars.
+pub pure fn required_text(path: String, value: String, bytes: Int, scalars: Int) -> String ! (String, String) {
+    let present = required(path, value)?
+    let bounded = max_bytes(path, present, bytes)?
+    max_scalars(path, bounded, scalars)?
+}
+
+pub pure fn in_range(path: String, value: Int, low: Int, high: Int) -> Result<Int, (String, String)> {
+    if low > high { Err((path, "invalid_range")) } else {
+        if value < low || value > high { Err((path, "range")) } else { Ok(value) }
+    }
 }
 
 @test
@@ -23,5 +53,40 @@ fn rejects_negative() -> Unit {
             assert.equal(path, "items.0.count")
             assert.equal(code, "positive")
         },
+    }
+}
+
+@test
+fn text_limits() -> Unit {
+    assert.equal(outcome("", 0, 0), "required")
+    assert.equal(outcome(" ", 1, 1), "ok")
+    assert.equal(outcome("猫é", 5, 2), "ok")
+    assert.equal(outcome("猫é", 4, 1), "max_bytes")
+    assert.equal(outcome("猫é", 5, 1), "max_scalars")
+    assert.equal(outcome("é", 3, 1), "max_scalars")
+    assert.equal(outcome("x", -1, 1), "invalid_limit")
+    assert.equal(outcome("x", 1, -1), "invalid_limit")
+}
+
+pure fn outcome(value: String, bytes: Int, scalars: Int) -> String {
+    match required_text("profile.name", value, bytes, scalars) {
+        Ok(actual) => if actual == value { "ok" } else { "changed" },
+        Err((path, code)) => if path == "profile.name" { code } else { "wrong_path" },
+    }
+}
+
+@test
+fn inclusive_bounds() -> Unit {
+    assert.equal(range_outcome(1, 1, 3), "ok")
+    assert.equal(range_outcome(3, 1, 3), "ok")
+    assert.equal(range_outcome(0, 1, 3), "range")
+    assert.equal(range_outcome(4, 1, 3), "range")
+    assert.equal(range_outcome(2, 3, 1), "invalid_range")
+}
+
+pure fn range_outcome(value: Int, low: Int, high: Int) -> String {
+    match in_range("count", value, low, high) {
+        Ok(actual) => if actual == value { "ok" } else { "changed" },
+        Err((path, code)) => if path == "count" { code } else { "wrong_path" },
     }
 }

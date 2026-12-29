@@ -23,7 +23,7 @@ ternlo pkg review .
 Use a Git version with `clone --revision` support. In a new shell repeat
 the PATH export. Inspect both manifests, sources, the check script and
 `ternlo.lock` against trusted inputs. Expect just the CLI and its one
-workspace member, empty capabilities and only `std.assert` in standard
+workspace member, empty capabilities and only `std.assert` and `std.text` in standard
 imports. Compare the digest with an independently reviewed value.
 After review, substitute that digest in this one-time local step.
 
@@ -39,11 +39,11 @@ ternlo check .
 python3 -B tools/check_validation.py
 ```
 
-The script verifies the isolated consumer, runs three tests, builds and
+The script verifies the isolated consumer, runs five tests, builds and
 verifies six artifacts, then calls the CLI on stock OTP. Expect page 1
 to pass, page 0 to fail validation and a changed package to fail lock
 verification. The script also checks that the root denies an output
-capability and rejects validation 0.2.0. It restores the copied inputs
+capability and rejects validation 0.3.0. It restores the copied inputs
 after each change and verifies the original workspace again.
 Only the two manifests, two source files, lock and local approval are
 copied. Linked inputs and fixtures over 1 MiB are rejected before copying.

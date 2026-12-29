@@ -6,7 +6,7 @@ should be able to use scoped queries without installing an identity provider.
 
 **Development preview.** No package has been released. Run the
 [offline validation example](CONTRIBUTING.md#run-the-validation-example)
-to check a page number with no service grants. The
+to check a page number and multilingual text with no service grants. The
 [CLI](src/main.ternlo) depends only on [validation](packages/validation/ternlo.json).
 Read the [design](docs/DESIGN.md), [security boundaries](SECURITY.md),
 [project policy](PROJECT.md) and [contribution checks](CONTRIBUTING.md).

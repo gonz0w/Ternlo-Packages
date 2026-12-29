@@ -3,7 +3,7 @@
 ## First consumer
 
 The [root CLI](../ternlo.json) pins the local [validation
-member](../packages/validation/ternlo.json) at 0.1.0. Each owns its own SemVer
+member](../packages/validation/ternlo.json) at 0.2.0. Each owns its own SemVer
 version. This repository maintains the library. The CLI owns the field name,
 the example values and how to handle an error. Neither requests any capability.
 Both import the compiler's standard assertions for tests.
@@ -15,7 +15,30 @@ return `Err((path, "positive"))`. The path is a caller-supplied field label.
 Use a stable label free of private data. The library does no parsing,
 translation or rendering.
 
-The [consumer](../src/main.ternlo) checks both outcomes. The
+### Composing validation rules
+
+All rules take a field path first and preserve the input on success.
+Failures contain only the path and a stable code. Use a literal or
+schema-defined path. Never put the field value in the path.
+
+| Call after importing `packages.validation` | Rejection |
+| --- | --- |
+| `validation.required(path, value)` | `required` for an empty string. Whitespace counts as present. |
+| `validation.max_bytes(path, value, limit)` | `max_bytes` above the inclusive UTF-8 byte limit. |
+| `validation.max_scalars(path, value, limit)` | `max_scalars` above the inclusive Unicode scalar limit. |
+| `validation.in_range(path, value, low, high)` | `range` for integers outside the inclusive interval. |
+
+Negative length limits return `invalid_limit`. Reversed bounds return
+`invalid_range`. Use `?` in a fallible function to compose checks and
+propagate the first error, as in
+[`required_text(path, value, bytes, scalars)`](../packages/validation/src/validation.ternlo).
+It checks presence, bytes and scalars in that order. Bound bytes before
+scalar counting to limit work. The string `猫é` uses five bytes and two
+scalars. An e followed by a combining acute accent uses two scalars.
+The caller must decode raw input to valid text. Rules neither normalize
+nor count user-perceived characters.
+
+The [consumer](../src/main.ternlo) checks page numbers and text limits. The
 [offline check](../CONTRIBUTING.md#run-the-validation-example) copies just
 the consumer, library and reviewed workspace inputs to a fresh directory.
 It calls the compiled pure entry point on OTP. The pinned Ternlo launcher
