@@ -37,6 +37,8 @@ def query(role, *args, target=2, failure=None):
             raise RuntimeError(f"Expected {failure}: {result.stderr}")
     elif result.returncode:
         raise RuntimeError(result.stderr)
+    elif "-f" in args and "schema-ready" not in result.stdout.splitlines():
+        raise RuntimeError("Missing schema readiness confirmation")
     return result.stdout.strip()
 
 
@@ -84,7 +86,15 @@ try:
     query(owner, "-f", migrate, failure="schema-mismatch")
     query(owner, "-c", "ALTER TABLE fixture.items ALTER COLUMN title SET NOT NULL")
     query(app, "-f", inspect)
-    print("Drift rejected and original schema restored")
+    query(owner, "-c", "GRANT UPDATE ON fixture.revision TO fixture_app")
+    query(app, "-f", inspect, failure="schema-mismatch")
+    query(owner, "-c", "REVOKE UPDATE ON fixture.revision FROM fixture_app")
+    query(app, "-f", inspect)
+    query(owner, "-c", "UPDATE fixture.revision SET version=3")
+    query(app, "-f", inspect, target=3, failure="schema-mismatch")
+    query(owner, "-c", "UPDATE fixture.revision SET version=2")
+    query(app, "-f", inspect)
+    print("Schema, privilege and version drift rejected and original state restored")
 finally:
     if (data / "postmaster.pid").exists():
         command("pg_ctl", "-D", data, "-w", "-t", "15", "-m", "fast", "stop", check=True)
