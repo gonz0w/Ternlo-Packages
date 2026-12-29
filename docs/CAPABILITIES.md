@@ -81,3 +81,38 @@ These are contract walkthroughs pending runtime support.
 
 Record only the operation and outcome category. Never include a supplied
 value, identifier or provider response. Browser transport belongs to Web.
+
+## Checked PostgreSQL plans
+
+Run [the synthetic probe](../tools/check_sql.exs) from this workspace after
+[compiler setup](../CONTRIBUTING.md#run-the-validation-example). It uses
+Ternlo 24079bb without a PostgreSQL server.
+
+```sh
+script="$PWD/tools/check_sql.exs"
+(cd .work/ternlo/compiler && mix run --no-compile --no-start "$script")
+```
+
+The fixture uses `site_id` and `channel_id` as the two required bigint
+key prefixes. The host selects both from authorized context. Neither comes
+from a free-form request parameter. A comment channel represents one thread.
+Use separate plans and grants for each operation.
+
+| Need | Checked result | Safe consumer boundary |
+| --- | --- | --- |
+| Public article by slug | The equality lookup with limit 1 accepts a bound string. A nullable summary maps to `Option<String>` inside the result list. | Use a read-only plan over a scoped projection containing only currently visible rows. Distinguish an empty list from a row with no summary. |
+| Publication cutoff | Even with integer ticks, `published <= $4` fails. The pinned type list in `compiler/lib/ternlo/sql.ex` has no timestamp. | Maintain visibility separately only where freshness is assured. Otherwise decline the read. Never expose drafts by dropping the cutoff. |
+| Comment pages | Ordering by unique ID alone with limit 20 passes. A two-column order and a strict cursor predicate each fail. Limit 101 and a missing scope also fail. | Offer only a first page where ID order is acceptable. For chronological continuation require a bounded comparison on the same ordered pair of posting time and unique ID. |
+| Member comment | The scoped insert with a matching conflict key passes parsing. A direct insert on a read-only handle returns `Denied` before checkout. | Require an authorized member for that thread and a write transaction with a restricted plan. Deny unrelated principals before issuing a handle. A conflict returning no row is not proof of ownership. |
+
+The probe checks syntax, signatures and direct denial. It does not establish
+database privileges, successful transaction execution or isolation in a live
+store. The direct denial also applies to writes outside a transaction.
+`compiler/src/ternlo_db.erl` prepends the scope and checks transaction write
+authority. Application membership remains a separate decision.
+
+[Upstream review](https://github.com/gonz0w/Ternlo/issues/4) asks whether
+existing checked plans can express the missing semantics. If needed, consider
+bound time comparisons with explicit units and a bounded two-key cursor
+before widening the query grammar. Preserve the scope prefix, nullability,
+parameter binding and row cap. No unrestricted SQL fallback.
