@@ -1,0 +1,31 @@
+module example.delivery
+
+import packages.mail
+import std.assert
+
+fn unavailable(recipient: Int, subject: String, body: String) -> String {
+    "temporary"
+}
+
+fn refused(recipient: Int, subject: String, body: String) -> String {
+    "permanent"
+}
+
+fn unexpected(recipient: Int, subject: String, body: String) -> String {
+    "synthetic-private-detail"
+}
+
+@test
+fn outcomes() -> Unit {
+    assert.equal(mail.deliver(1, "Account notice", "sample", mail.discard), "accepted")
+    assert.equal(mail.deliver(1, "Delivery update", "sample", unavailable), "retry")
+    assert.equal(mail.deliver(1, "Account notice", "sample", refused), "failed")
+    assert.equal(mail.deliver(1, "Account notice", "sample", unexpected), "unknown")
+}
+
+@test
+fn invalid_fields() -> Unit {
+    assert.equal(mail.deliver(0, "Account notice", "sample", mail.discard), "invalid")
+    assert.equal(mail.deliver(1, "Account notice\nExtra", "sample", mail.discard), "invalid")
+    assert.equal(mail.deliver(1, "Account notice", "", mail.discard), "invalid")
+}

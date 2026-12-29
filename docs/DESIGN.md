@@ -130,3 +130,18 @@ missing roles. This tests the decision boundary without providing login,
 persistent revocation storage or browser enforcement.
 
 See [independent account options](ACCOUNTS.md) for the provider comparison and proposed recovery policy.
+
+## Synchronous mail
+
+The standalone [mail member](../examples/mail/packages/mail/src/mail.ternlo)
+accepts a positive 31-bit recipient reference, an approved subject
+(`Account notice` or `Delivery update`), a body of 1 to 4096 UTF-8 bytes
+and an explicit transport callback. It accepts no arbitrary headers.
+The trusted adapter owns address resolution, header encoding, deadlines,
+credential isolation and exception handling. Never log message content.
+The local `discard` sink accepts and forgets the message without delivery.
+
+Only a definite temporary refusal yields `retry`. A permanent refusal
+yields `failed`. Check `invalid` inputs before resubmitting. Reconcile
+`unknown` with the transport before any retry. An accepted handoff does
+not prove receipt. Consumers own retry budgets and idempotency.

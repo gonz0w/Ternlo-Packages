@@ -167,3 +167,22 @@ ternlo verify examples/permissions .work/permissions
 
 Expect two tests and six verified artifacts. Restore the prior reviewed
 inputs and matching receipt together if verification fails.
+
+## Synchronous mail example
+
+Use the [pinned toolchain](#run-the-validation-example) and reserve 1 MiB
+under the workspace ceiling. Inspect both manifests, source and lock with
+`ternlo pkg review examples/mail`. Expect only the consumer and
+mail, with no grants. After review, run
+`ternlo pkg approve examples/mail REVIEWED_SHA256` once locally.
+
+```sh
+ternlo format --check examples/mail
+ternlo check examples/mail
+ternlo test examples/mail
+ternlo build --out .work/mail examples/mail
+ternlo verify examples/mail .work/mail
+```
+
+Expect two tests and six verified artifacts. Restore the prior reviewed
+inputs and matching receipt together if verification fails.

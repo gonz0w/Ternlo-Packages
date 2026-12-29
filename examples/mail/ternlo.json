@@ -1,0 +1,8 @@
+{
+  "name": "mail_example",
+  "version": "0.1.0",
+  "dependencies": {"mail": "0.1.0"},
+  "workspace": ["mail"],
+  "allow": {"mail": []},
+  "capabilities": []
+}
