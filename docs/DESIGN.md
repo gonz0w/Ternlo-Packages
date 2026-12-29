@@ -128,3 +128,5 @@ The [synthetic consumer](../examples/permissions/src/main.ternlo) owns
 role names, ownership, and the state change. It uses an inactive grant for
 missing roles. This tests the decision boundary without providing login,
 persistent revocation storage or browser enforcement.
+
+See [independent account options](ACCOUNTS.md) for the provider comparison and proposed recovery policy.
