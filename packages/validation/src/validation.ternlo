@@ -1,0 +1,27 @@
+module packages.validation
+
+import std.assert
+
+/// Return the positive integer or the caller's field path and a stable code.
+pub pure fn positive(path: String, value: Int) -> Result<Int, (String, String)> {
+    if value > 0 { Ok(value) } else { Err((path, "positive")) }
+}
+
+@test
+fn preserves_value() -> Unit {
+    match positive("count", 42) {
+        Ok(value) => assert.equal(value, 42),
+        Err(_) => assert.fail("rejected a positive integer"),
+    }
+}
+
+@test
+fn rejects_negative() -> Unit {
+    match positive("items.0.count", -1) {
+        Ok(_) => assert.fail("accepted a negative integer"),
+        Err((path, code)) => {
+            assert.equal(path, "items.0.count")
+            assert.equal(code, "positive")
+        },
+    }
+}

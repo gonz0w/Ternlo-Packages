@@ -4,8 +4,10 @@ A workspace for independently versioned Ternlo libraries. A command-line tool
 should be able to validate input without pulling in an HTTP server. A service
 should be able to use scoped queries without installing an identity provider.
 
-**Design stage.** No package has been released. Start with
-[the standalone package exercise](https://github.com/gonz0w/Ternlo-Packages/issues/2).
+**Development preview.** No package has been released. Run the
+[offline validation example](CONTRIBUTING.md#run-the-validation-example)
+to check a page number with no service grants. The
+[CLI](src/main.ternlo) depends only on [validation](packages/validation/ternlo.json).
 Read the [design](docs/DESIGN.md), [security boundaries](SECURITY.md),
 [project policy](PROJECT.md) and [contribution checks](CONTRIBUTING.md).
 
