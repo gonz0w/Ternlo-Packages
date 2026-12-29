@@ -148,3 +148,22 @@ ternlo test examples/audit
 ternlo build --out .work/audit examples/audit
 ternlo verify examples/audit .work/audit
 ```
+
+## Permissions example
+
+Use the [pinned toolchain](#run-the-validation-example) and reserve 1 MiB
+under the workspace ceiling. Inspect both manifests, source and lock with
+`ternlo pkg review examples/permissions`. Expect only the consumer and
+permissions, with no grants. After review, run
+`ternlo pkg approve examples/permissions REVIEWED_SHA256` once locally.
+
+```sh
+ternlo format --check examples/permissions
+ternlo check examples/permissions
+ternlo test examples/permissions
+ternlo build --out .work/permissions examples/permissions
+ternlo verify examples/permissions .work/permissions
+```
+
+Expect two tests and six verified artifacts. Restore the prior reviewed
+inputs and matching receipt together if verification fails.

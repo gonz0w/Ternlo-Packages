@@ -1,0 +1,38 @@
+module example.access
+
+import packages.permissions
+import std.assert
+
+pure fn edit(subject: Int, verified: Bool, active: Bool, role: String, previous: Int) -> Int {
+    let owner = role == "member" && subject == 7
+    let eligible = owner || role == "moderator"
+    let grant = if eligible { (subject, 42, "edit", 20) } else { (0, 0, "", 0) }
+    if permissions.allows((subject, verified, active), grant, 42, "edit", 10) {
+        previous + 1
+    } else {
+        previous
+    }
+}
+
+@test
+fn policy_and_revocation() -> Unit {
+    assert.equal(edit(0, false, false, "", 5), 5)
+    assert.equal(edit(8, true, true, "member", 5), 5)
+    assert.equal(edit(7, true, true, "", 5), 5)
+    assert.equal(edit(7, true, true, "member", 5), 6)
+    assert.equal(edit(7, true, false, "member", 6), 6)
+    assert.equal(edit(9, true, false, "moderator", 5), 5)
+    assert.equal(edit(9, true, true, "moderator", 5), 6)
+    assert.equal(edit(9, false, true, "moderator", 5), 5)
+}
+
+@test
+fn grant_scope() -> Unit {
+    let principal = (7, true, true)
+    let grant = (7, 42, "edit", 20)
+    assert.equal(permissions.allows(principal, grant, 42, "edit", 19), true)
+    assert.equal(permissions.allows(principal, grant, 42, "edit", 20), false)
+    assert.equal(permissions.allows(principal, grant, 43, "edit", 19), false)
+    assert.equal(permissions.allows(principal, grant, 42, "delete", 19), false)
+    assert.equal(permissions.allows((8, true, true), grant, 42, "edit", 19), false)
+}

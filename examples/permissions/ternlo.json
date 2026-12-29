@@ -1,0 +1,8 @@
+{
+  "name": "permissions_example",
+  "version": "0.1.0",
+  "dependencies": {"permissions": "0.1.0"},
+  "workspace": ["permissions"],
+  "allow": {"permissions": []},
+  "capabilities": []
+}

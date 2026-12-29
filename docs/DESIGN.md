@@ -112,3 +112,19 @@ and `full` on a third entry. Keep the previous state on failure and report
 the missing record. A caller requiring audit must pause the operation on
 failure. The consumer owns retention and discards test rows at the end of
 each run. This example provides no durable delivery guarantee.
+
+## Resource permissions
+
+The [permissions library](../examples/permissions/packages/permissions/src/permissions.ternlo)
+compares a current principal (positive subject ID, verified, active) with
+a grant (holder ID, target ID, operation, exclusive expiry tick). It needs
+no runtime capabilities. Supply IDs from a single trusted namespace.
+The host authenticates the principal and obtains current status, policy,
+authorized resource and trusted time on every operation. Deny if a lookup
+fails. Never deserialize these tuples from a request or reuse a previous
+allow decision. Only a matching live grant permits the requested action.
+
+The [synthetic consumer](../examples/permissions/src/main.ternlo) owns
+role names, ownership, and the state change. It uses an inactive grant for
+missing roles. This tests the decision boundary without providing login,
+persistent revocation storage or browser enforcement.
