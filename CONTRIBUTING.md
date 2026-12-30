@@ -250,7 +250,9 @@ ternlo pkg review examples/access
 ternlo pkg approve examples/access REVIEWED_SHA256
 ```
 
-For routine verification expect five tests and eight verified artifacts.
+For routine verification expect seven tests and eight verified artifacts.
+The provider cases check typed failure outcomes and reject mismatched,
+inactive and expired evidence before the record check.
 
 ```sh
 ternlo pkg verify examples/access
