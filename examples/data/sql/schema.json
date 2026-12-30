@@ -1,0 +1,13 @@
+{
+  "scope": ["site_id", "channel_id"],
+  "tables": {
+    "articles": {
+      "key": ["site_id", "channel_id", "slug"],
+      "columns": {"site_id": "bigint", "channel_id": "bigint", "slug": "text", "summary": "text?"}
+    },
+    "submissions": {
+      "key": ["site_id", "channel_id", "id"],
+      "columns": {"site_id": "bigint", "channel_id": "bigint", "id": "bigint", "body": "text"}
+    }
+  }
+}

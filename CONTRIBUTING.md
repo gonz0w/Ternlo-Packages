@@ -99,6 +99,11 @@ and cleanup authority. Expect role denial, interrupted upgrade recovery,
 repeatable migration, drift rejection and successful cleanup. Do not use
 an existing server.
 
+For [scoped queries](examples/data/README.md), check signatures offline
+and use `python3 -B tools/check_migrations.py --queries` with the same
+explicit cleanup authority. Require schema readiness and successful
+scope, null, rollback, duplicate, conflict, timeout and pool checks.
+
 ## Quota example
 
 Use the same pinned compiler and lock review procedure as validation,
