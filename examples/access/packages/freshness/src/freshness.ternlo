@@ -1,0 +1,7 @@
+module packages.freshness
+
+/// Compare synthetic revisions of the same record. Revisions are not credentials.
+pub pure fn current(observed: Int, stored: Int, state: String, times: (Int, Int, Int), now: Int) -> Bool {
+    let (last_seen, idle_end, absolute_end) = times
+    state == "active" && observed > 0 && observed == stored && last_seen >= 0 && last_seen <= now && now < idle_end && now < absolute_end
+}

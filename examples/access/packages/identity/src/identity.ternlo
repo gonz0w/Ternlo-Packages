@@ -1,0 +1,9 @@
+module packages.identity
+
+/// Compare an existing binding with trusted provider evidence. Never parse tokens here.
+pub pure fn matches(binding: (String, String), audience: String, evidence: (String, String, String), status: String, active: Bool, validity: (Int, Int), now: Int) -> Bool {
+    let (issuer, subject) = binding
+    let (source, account, target) = evidence
+    let (start, expires) = validity
+    status == "verified" && active && issuer != "" && subject != "" && audience != "" && issuer == source && subject == account && audience == target && start >= 0 && start <= now && now < expires
+}

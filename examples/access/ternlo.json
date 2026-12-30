@@ -1,0 +1,8 @@
+{
+  "name": "access_example",
+  "version": "0.1.0",
+  "dependencies": {"identity": "0.1.0", "freshness": "0.1.0"},
+  "workspace": ["identity", "freshness"],
+  "allow": {"identity": [], "freshness": []},
+  "capabilities": []
+}

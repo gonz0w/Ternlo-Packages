@@ -236,3 +236,34 @@ Do not approve a new digest merely to pass the rehearsal.
 ## Candidate verification
 
 Run the [offline rehearsal](docs/MAINTENANCE.md#local-rehearsal) after preparing the five preview builds.
+
+## Access decisions
+
+Use the [pinned toolchain](#run-the-validation-example) and reserve 1 MiB
+under the workspace ceiling. Inspect the [fixture](examples/access/README.md),
+manifests, sources and lock. Expect only the access consumer and two local
+libraries, identity and freshness, with no grants. Review the digest before
+approving locally once.
+
+```sh
+ternlo pkg review examples/access
+ternlo pkg approve examples/access REVIEWED_SHA256
+```
+
+For routine verification expect five tests and eight verified artifacts.
+
+```sh
+ternlo pkg verify examples/access
+ternlo format --check examples/access
+ternlo check examples/access
+ternlo test examples/access
+ternlo build --out .work/access examples/access
+ternlo verify examples/access .work/access
+```
+
+In a separate fresh copy under the same budget, include the local receipt
+and run package verification against the copy. Change one input at a time.
+Request identity 0.2.0 in the consumer, request output in identity, then
+change the freshness source. Expect K1101 for unsatisfied dependency,
+capability denial and lock mismatch respectively. Restore each input
+before the next case and verify the restored copy. Never approve drift.
