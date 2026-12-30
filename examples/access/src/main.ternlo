@@ -4,10 +4,94 @@ import packages.identity
 import packages.freshness
 import std.assert
 
-pure fn permits(status: String, state: String, revision: Int, clock: Bool, now: Int) -> Bool {
-    let binding = ("issuer-a", "member")
-    let evidence = ("issuer-a", "member", "service")
-    clock && identity.matches(binding, "service", evidence, status, true, (4, 20), now) && freshness.current(revision, 2, state, (5, 12, 15), now)
+type ProviderReply {
+    Evidence(String, String, String, Bool, Int, Int),
+    Cancelled,
+    Refused,
+    Unavailable,
+}
+
+type Identity {
+    Bound(String, String),
+}
+
+type Failure {
+    UserCancelled,
+    ProviderRefused,
+    ProviderUnavailable,
+    InvalidEvidence,
+    ClockUnavailable,
+}
+
+/// Fictional provider output. Only the fixture chooses a scenario.
+pure fn provider(scenario: String) -> ProviderReply {
+    match scenario {
+        "verified" => Evidence("issuer-a", "member", "service", true, 4, 20),
+        "wrong-issuer" => Evidence("issuer-b", "member", "service", true, 4, 20),
+        "wrong-subject" => Evidence("issuer-a", "other", "service", true, 4, 20),
+        "wrong-audience" => Evidence("issuer-a", "member", "other", true, 4, 20),
+        "inactive" => Evidence("issuer-a", "member", "service", false, 4, 20),
+        "cancelled" => Cancelled,
+        "rejected" => Refused,
+        _ => Unavailable,
+    }
+}
+
+pure fn identify(reply: ProviderReply, clock: Bool, now: Int) -> Result<Identity, Failure> {
+    match reply {
+        Cancelled => Err(UserCancelled),
+        Refused => Err(ProviderRefused),
+        Unavailable => Err(ProviderUnavailable),
+        Evidence(issuer, subject, audience, active, start, expires) => {
+            let evidence = (issuer, subject, audience)
+            if !clock {
+                Err(ClockUnavailable)
+            } else if identity.matches(("issuer-a", "member"), "service", evidence, "verified", active, (start, expires), now) {
+                Ok(Bound(issuer, subject))
+            } else {
+                Err(InvalidEvidence)
+            }
+        },
+    }
+}
+
+pure fn permits(scenario: String, state: String, revision: Int, clock: Bool, now: Int) -> Bool {
+    match identify(provider(scenario), clock, now) {
+        Ok(Bound(issuer, subject)) => issuer == "issuer-a" && subject == "member" && freshness.current(revision, 2, state, (5, 12, 15), now),
+        Err(_) => false,
+    }
+}
+
+pure fn outcome(scenario: String, clock: Bool, now: Int) -> String {
+    match identify(provider(scenario), clock, now) {
+        Ok(Bound(issuer, subject)) => if issuer == "issuer-a" && subject == "member" { "matched" } else { "unexpected" },
+        Err(reason) => match reason {
+            UserCancelled => "cancelled",
+            ProviderRefused => "refused",
+            ProviderUnavailable => "unavailable",
+            InvalidEvidence => "invalid",
+            ClockUnavailable => "clock",
+        },
+    }
+}
+
+@test
+fn provider_outcomes() -> Unit {
+    assert.equal(outcome("verified", true, 10), "matched")
+    assert.equal(outcome("cancelled", true, 10), "cancelled")
+    assert.equal(outcome("rejected", true, 10), "refused")
+    assert.equal(outcome("offline", true, 10), "unavailable")
+    assert.equal(outcome("verified", false, 10), "clock")
+}
+
+@test
+fn reject_evidence() -> Unit {
+    assert.equal(outcome("wrong-issuer", true, 10), "invalid")
+    assert.equal(outcome("wrong-subject", true, 10), "invalid")
+    assert.equal(outcome("wrong-audience", true, 10), "invalid")
+    assert.equal(outcome("inactive", true, 10), "invalid")
+    assert.equal(outcome("verified", true, 3), "invalid")
+    assert.equal(outcome("verified", true, 20), "invalid")
 }
 
 @test
