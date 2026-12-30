@@ -9,3 +9,4 @@ __pycache__/
 /examples/audit/ternlo.approved
 /examples/permissions/ternlo.approved
 /examples/mail/ternlo.approved
+/examples/access/ternlo.approved

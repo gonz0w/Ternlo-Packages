@@ -1,0 +1,59 @@
+module example.access
+
+import packages.identity
+import packages.freshness
+import std.assert
+
+pure fn permits(status: String, state: String, revision: Int, clock: Bool, now: Int) -> Bool {
+    let binding = ("issuer-a", "member")
+    let evidence = ("issuer-a", "member", "service")
+    clock && identity.matches(binding, "service", evidence, status, true, (4, 20), now) && freshness.current(revision, 2, state, (5, 12, 15), now)
+}
+
+@test
+fn combined_decision() -> Unit {
+    assert.equal(permits("verified", "active", 2, true, 10), true)
+    assert.equal(permits("verified", "active", 2, false, 10), false)
+    assert.equal(permits("verified", "active", 2, true, 12), false)
+    assert.equal(permits("cancelled", "active", 2, true, 10), false)
+    assert.equal(permits("rejected", "active", 2, true, 10), false)
+    assert.equal(permits("unavailable", "active", 2, true, 10), false)
+}
+
+@test
+fn exact_binding() -> Unit {
+    let key = ("issuer-a", "member")
+    let life = (4, 20)
+    assert.equal(identity.matches(key, "service", ("issuer-b", "member", "service"), "verified", true, life, 10), false)
+    assert.equal(identity.matches(key, "service", ("issuer-a", "Member", "service"), "verified", true, life, 10), false)
+    assert.equal(identity.matches(key, "service", ("issuer-a", "member", "other"), "verified", true, life, 10), false)
+    assert.equal(identity.matches(("", ""), "", ("", "", ""), "verified", true, life, 10), false)
+}
+
+@test
+fn provider_validity() -> Unit {
+    let key = ("issuer-a", "member")
+    let evidence = ("issuer-a", "member", "service")
+    assert.equal(identity.matches(key, "service", evidence, "verified", false, (4, 20), 10), false)
+    assert.equal(identity.matches(key, "service", evidence, "verified", true, (4, 20), 3), false)
+    assert.equal(identity.matches(key, "service", evidence, "verified", true, (4, 20), 4), true)
+    assert.equal(identity.matches(key, "service", evidence, "verified", true, (4, 20), 20), false)
+}
+
+@test
+fn current_record() -> Unit {
+    assert.equal(permits("verified", "active", 1, true, 10), false)
+    assert.equal(permits("verified", "logged_out", 2, true, 10), false)
+    assert.equal(permits("verified", "revoked", 2, true, 10), false)
+    assert.equal(permits("verified", "unavailable", 2, true, 10), false)
+    assert.equal(permits("verified", "unknown", 2, true, 10), false)
+}
+
+@test
+fn expiry_boundaries() -> Unit {
+    assert.equal(freshness.current(2, 2, "active", (5, 16, 15), 4), false)
+    assert.equal(freshness.current(2, 2, "active", (5, 16, 15), 14), true)
+    assert.equal(freshness.current(2, 2, "active", (5, 16, 15), 15), false)
+    assert.equal(freshness.current(2, 2, "active", (5, 12, 15), 11), true)
+    assert.equal(freshness.current(2, 2, "active", (5, 12, 15), 12), false)
+}
