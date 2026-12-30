@@ -103,6 +103,8 @@ For [scoped queries](examples/data/README.md), check signatures offline
 and use `python3 -B tools/check_migrations.py --queries` with the same
 explicit cleanup authority. Require schema readiness and successful
 scope, null, rollback, duplicate, conflict, timeout and pool checks.
+Run `elixir tools/check_pages.exs` separately for offline page boundary,
+ordering, scope and malformed window checks. No database is needed for these.
 
 ## Quota example
 
