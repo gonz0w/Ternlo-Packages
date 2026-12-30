@@ -9,6 +9,7 @@ import argparse
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--outbox", action="store_true")
+parser.add_argument("--queries", action="store_true")
 args = parser.parse_args()
 
 root = Path(__file__).resolve().parents[1]
@@ -100,6 +101,12 @@ try:
     query(owner, "-c", "UPDATE fixture.revision SET version=2")
     query(app, "-f", inspect)
     print("Schema, privilege and version drift rejected and original state restored")
+    if args.queries:
+        query("fixture_admin", "-c", (root / "examples/data/setup.sql").read_text())
+        port = query("fixture_admin", "-c", "SHOW port")
+        subprocess.run(["mix", "run", "--no-compile", "--no-start",
+                        root / "tools/check_data.exs", run / f".s.PGSQL.{port}"],
+                       cwd=work / "ternlo/compiler", check=True, timeout=30)
     if args.outbox:
         from check_outbox import exercise
 
