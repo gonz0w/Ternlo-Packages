@@ -30,7 +30,7 @@ an empty list. A visible row can have a null summary.
 
 Keep the submission ID stable within the authorized scope. A duplicate
 inside a transaction must match the original body or return a conflict.
-After an unknown commit outcome, obtain a fresh authorized deadline and
+After an unknown commit outcome, obtain a lookup-only receipt grant with a fresh deadline and
 look up that same key before any retry. A matching body confirms the
 submission. An absent row or failed read leaves the outcome unresolved.
 The fixture models a lost acknowledgement after a real commit, without

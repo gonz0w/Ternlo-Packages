@@ -4,11 +4,14 @@ alias DataExample, as: Data
 plan = Data.plan()
 IO.puts("Checked slug, submission and lookup signatures")
 
-for scope <- [[2, 2], [1, 3], nil], mode <- [:reader, :writer] do
+for scope <- [[2, 2], [1, 3], nil], mode <- [:reader, :writer, :receipt] do
   {:error, :Denied} = Data.grant(:no_pool, plan, scope, mode, 0)
 end
 
 now = System.monotonic_time(:millisecond)
+{:ok, reader} = Data.grant(:no_pool, plan, [1, 2], :reader, now + 5000)
+{:error, :Denied} = Data.submit(reader, 7, "test", {:deadline, now + 5000})
+{:error, :Denied} = Data.reconcile(reader, 7, "test", {:deadline, now + 5000})
 {:ok, expired} = Data.grant(:no_pool, plan, [1, 2], :writer, now - 1)
 {:error, :TimedOut} = Data.submit(expired, 7, "test", {:deadline, now + 5000})
 IO.puts("Denied unauthorized scopes and expired grant before checkout")
@@ -31,8 +34,7 @@ if System.argv() != [] do
   {:error, :TimedOut} = :ternlo_db.query(reader, "article", ["intro"], {:deadline, now.() - 1})
   {:ok, [some: "Hello"]} = article.("intro")
 
-  readonly = :ternlo_db.grant(pool, plan, [1, 2], false, limit)
-  {:error, :Denied} = Data.submit(readonly, 7, "test", deadline)
+  {:error, :Denied} = Data.submit(reader, 7, "test", deadline)
 
   {:error, :cancelled} =
     :ternlo_db.transaction(
@@ -47,7 +49,10 @@ if System.argv() != [] do
   {:error, :OutcomeUnknown} = Data.reconcile(writer, 7, "test", deadline)
   {:ok, :created} = Data.submit(writer, 7, "test", deadline)
   # Model a caller that missed the commit acknowledgement.
-  {:ok, :confirmed} = Data.reconcile(writer, 7, "test", deadline)
+  fresh = now.() + 2000
+  {:ok, renewed} = Data.grant(pool, plan, [1, 2], :receipt, fresh)
+  {:error, :Denied} = Data.submit(renewed, 7, "test", {:deadline, fresh})
+  {:ok, :confirmed} = Data.reconcile(renewed, 7, "test", {:deadline, fresh})
   {:ok, :confirmed} = Data.submit(writer, 7, "test", deadline)
   {:error, :conflict} = Data.submit(writer, 7, "changed", deadline)
   {:ok, :confirmed} = Data.reconcile(writer, 7, "test", deadline)
