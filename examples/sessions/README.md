@@ -37,7 +37,7 @@ examples/sessions/check.sh
 mix format --check-formatted examples/sessions/*.exs
 ```
 
-Expect seven access tests, eight verified artifacts and 23 session tests.
+Expect seven access tests, eight verified artifacts and 25 session tests.
 The example uses only the compiled freshness function from that build.
 Never add an unreviewed directory to the BEAM path. A failed prerequisite
 must stop the example. To retire it remove the explicit adapter and host
@@ -68,6 +68,12 @@ code and lose authority on restart. This makes no database atomicity claim.
 [The tests](session_test.exs) place revocation between completed calls, so
 the writer remains available. They also exercise a controlled clock, real
 OTP entropy, a discarded acknowledgement and the most recent receipt.
+A synthetic outage makes row reads unavailable while the owner stays alive.
+Consumption returns `unavailable` before writing. Recovery clears pending
+authority before reopening the same row to callers and preserves the last
+committed receipt and effect count. Only fresh verification permits a new
+operation. This models a known pre-write outage on both local stores.
+
 After an unknown outcome the sole client may inspect the receipt or discard
 the domain. It must never retry the action. The fault helper discards a
 successful result locally. It does not simulate a VM failure or network.
