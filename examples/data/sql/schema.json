@@ -5,6 +5,14 @@
       "key": ["site_id", "channel_id", "slug"],
       "columns": {"site_id": "bigint", "channel_id": "bigint", "slug": "text", "summary": "text?"}
     },
+    "page_windows": {
+      "key": ["site_id", "channel_id", "snapshot_id", "has_cursor", "after_tick", "after_id", "slot"],
+      "columns": {
+        "site_id": "bigint", "channel_id": "bigint", "snapshot_id": "bigint",
+        "has_cursor": "bigint", "after_tick": "bigint", "after_id": "bigint",
+        "slot": "bigint", "posted": "bigint", "id": "bigint"
+      }
+    },
     "submissions": {
       "key": ["site_id", "channel_id", "id"],
       "columns": {"site_id": "bigint", "channel_id": "bigint", "id": "bigint", "body": "text"}

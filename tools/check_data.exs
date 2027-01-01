@@ -1,10 +1,12 @@
 Code.require_file("../examples/data/data.exs", __DIR__)
+Code.require_file("../examples/data/snapshot.exs", __DIR__)
+Code.require_file("check_snapshots.exs", __DIR__)
 alias DataExample, as: Data
 
 plan = Data.plan()
-IO.puts("Checked slug, submission and lookup signatures")
+IO.puts("Checked slug, submission lookup and page signatures")
 
-for scope <- [[2, 2], [1, 3], nil], mode <- [:reader, :writer, :receipt] do
+for scope <- [[2, 2], [1, 3], nil], mode <- [:reader, :writer, :receipt, :pages] do
   {:error, :Denied} = Data.grant(:no_pool, plan, scope, mode, 0)
 end
 
@@ -57,6 +59,7 @@ if System.argv() != [] do
   {:error, :conflict} = Data.submit(writer, 7, "changed", deadline)
   {:ok, :confirmed} = Data.reconcile(writer, 7, "test", deadline)
   {0, 1} = GenServer.call(pool, :stats)
+  SnapshotChecks.run(pool, plan, limit)
   :ok = GenServer.stop(pool)
   IO.puts("Scope, nulls, denial, deadlines, rollback, reconciliation and pool cleanup passed")
 end
