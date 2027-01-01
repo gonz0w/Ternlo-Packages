@@ -1,0 +1,79 @@
+# Browser-free revocable session example
+
+[Packages #45](https://github.com/gonz0w/Ternlo-Packages/issues/45) exercises
+[Ternlo #165](https://github.com/gonz0w/Ternlo/issues/165) under the
+[accepted adapter design](https://github.com/gonz0w/Ternlo/issues/3#issuecomment-8288400494).
+This is a local development example, with no supported consumer pin yet.
+It requires only reviewed first-party source and the existing OTP toolchain.
+
+## Reproduce
+
+Use a clean, reviewed Ternlo checkout at
+`412828929d27d89dbe101ed0c4eedb196964cba9` (merged Ternlo #166),
+OTP 29.0.5 and Elixir 1.20.4 on macOS arm64. The script checks the host
+source digest and both modules check interface version 1. Review the pinned
+compiler, runtime, adapter and consumer before executing them. The digest
+does not establish trust. No release, persistent store, browser or services
+are required. From the Packages root, set `TERNLO_ROOT` to that checkout.
+
+```sh
+export PATH="$TERNLO_ROOT/compiler/bin:$PATH"
+ternlo pkg review examples/access
+```
+
+Review [access](../access/README.md), its lock, all three sources and
+manifests. Require only the capability-free consumer, identity and
+freshness. After checking storage and the reviewed digest, follow the
+[access checks](../../CONTRIBUTING.md) with this compiler. Approve only
+the reviewed lock locally. Build into a fresh ignored directory.
+
+```sh
+ternlo pkg approve examples/access REVIEWED_SHA256
+ternlo format --check examples/access
+ternlo check examples/access
+ternlo test examples/access
+ternlo build --out .work/access examples/access
+examples/sessions/check.sh
+mix format --check-formatted examples/sessions/*.exs
+```
+
+Expect seven access tests, eight verified artifacts and 23 session tests.
+The example uses only the compiled freshness function from that build.
+Never add an unreviewed directory to the BEAM path. A failed prerequisite
+must stop the example. To retire it remove the explicit adapter and host
+inclusion and discard the disposable domain. No application pin is changed.
+
+## Boundary and evidence
+
+[The consumer](consumer.exs) checks the fixed adapter interface before startup.
+[SessionHost](session_host.exs) owns one synthetic principal, resource and
+effect per domain. The monitored launcher is the sole application caller.
+A private local transport receives one delivery and presents it on a fresh
+challenge in a later call. The sensitive owner holds the host binding.
+The compiled predicate executes in the caller with redacted generation,
+status and relative tick data only. Its result cannot commit an effect.
+
+The serialized owner authorizes one pending operation against the current
+slot, generation, caller and deadlines. Another verification replaces the
+pending operation. Logout, replacement or owner revocation invalidates it.
+Rotation rechecks the original lifetime, caller and request deadline after
+presentation and staging. A staging failure leaves the old verifier intact.
+Once staging succeeds, a failed recheck discards the replacement and pending
+operation. A timely replacement starts its idle interval at commit and keeps
+the original absolute deadline.
+The owner updates the session, consumption, counter and latest receipt as
+one row in process memory or private ETS. Both stores share the transition
+code and lose authority on restart. This makes no database atomicity claim.
+
+[The tests](session_test.exs) place revocation between completed calls, so
+the writer remains available. They also exercise a controlled clock, real
+OTP entropy, a discarded acknowledgement and the most recent receipt.
+After an unknown outcome the sole client may inspect the receipt or discard
+the domain. It must never retry the action. The fault helper discards a
+successful result locally. It does not simulate a VM failure or network.
+Tests use a disposable VM with a single predicate trace on synthetic values.
+Do not enable tracing on the credential owner or recipient.
+
+No general session package permission, durable recovery, HTTP transport,
+production authentication or isolation of arbitrary BEAM code is provided.
+Separate review, merged verification and a new pin are required for adoption.

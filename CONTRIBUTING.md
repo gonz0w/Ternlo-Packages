@@ -269,3 +269,10 @@ Request identity 0.2.0 in the consumer, request output in identity, then
 change the freshness source. Expect K1101 for unsatisfied dependency,
 capability denial and lock mismatch respectively. Restore each input
 before the next case and verify the restored copy. Never approve drift.
+
+## Browser-free session example
+
+Use [the sessions guide](examples/sessions/README.md) for the paired
+development candidate. Its tested compiler revision differs from the
+default pin above. Keep the existing access fixture and review its lock
+independently. Never approve a digest supplied by a runner.
