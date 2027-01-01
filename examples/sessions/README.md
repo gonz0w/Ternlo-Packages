@@ -37,7 +37,7 @@ examples/sessions/check.sh
 mix format --check-formatted examples/sessions/*.exs
 ```
 
-Expect seven access tests, eight verified artifacts and 25 session tests.
+Expect seven access tests, eight verified artifacts and 37 session tests.
 The example uses only the compiled freshness function from that build.
 Never add an unreviewed directory to the BEAM path. A failed prerequisite
 must stop the example. To retire it remove the explicit adapter and host
@@ -73,6 +73,19 @@ Consumption returns `unavailable` before writing. Recovery clears pending
 authority before reopening the same row to callers and preserves the last
 committed receipt and effect count. Only fresh verification permits a new
 operation. This models a known pre-write outage on both local stores.
+
+Recovery at tick 9,999 allows a fresh verification. At the idle deadline
+of 10,000 it cannot revive the session. Fixed faults also return
+`unavailable` at staging, presentation or the admission clock read.
+Failed rotation preparation preserves the active verifier but drops the
+pending operation on provider outage. Recovery requires fresh verification
+before another effect. These are adapter-level simulations. No OTP service
+is stopped or replaced.
+
+The delayed-request tests queue a consumption call while the synthetic owner
+is suspended and use an absolute monotonic timer to release it after its
+deadline. Rejection retires only the matching operation. An expired duplicate
+cannot cancel a newer verification. The timely control commits once.
 
 After an unknown outcome the sole client may inspect the receipt or discard
 the domain. It must never retry the action. The fault helper discards a
