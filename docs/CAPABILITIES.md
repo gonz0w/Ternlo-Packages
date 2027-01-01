@@ -31,8 +31,11 @@ Recheck against the accepted upstream revision before implementation.
 
 Reviewed [Ternlo 24079bb](https://github.com/gonz0w/Ternlo/tree/24079bbf56c95be938c57486985f6b6325459725/compiler)
 with the [validation toolchain](../CONTRIBUTING.md#run-the-validation-example).
-The following handles are **proposed**. No executable session API is available
-in this workspace.
+The following general package handles remain **proposed** on that baseline.
+For browser-free sessions, the [accepted development decision](https://github.com/gonz0w/Ternlo/issues/3#issuecomment-8290033139)
+permits the [trusted host adapter](../packages/sessions/README.md) with
+Ternlo `4128289` and Packages baseline `8841b9f`. This adds no manifest
+permission. Recheck the exact inputs with the paired suite before use.
 
 | Need | Observed on the pin | Proposed owner and limit |
 | --- | --- | --- |

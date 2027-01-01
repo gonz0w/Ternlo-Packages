@@ -3,7 +3,9 @@
 [Packages #45](https://github.com/gonz0w/Ternlo-Packages/issues/45) exercises
 [Ternlo #165](https://github.com/gonz0w/Ternlo/issues/165) under the
 [accepted adapter design](https://github.com/gonz0w/Ternlo/issues/3#issuecomment-8288400494).
-This is a local development example, with no supported consumer pin yet.
+The [accepted development pin](https://github.com/gonz0w/Ternlo/issues/3#issuecomment-8290033139)
+pairs Ternlo below with Packages baseline `8841b9f802cebb97be2d137286395c7faf179d61`.
+This consumer now uses the [shared adapter](../../packages/sessions/README.md).
 It requires only reviewed first-party source and the existing OTP toolchain.
 
 ## Reproduce
@@ -11,7 +13,8 @@ It requires only reviewed first-party source and the existing OTP toolchain.
 Use a clean, reviewed Ternlo checkout at
 `412828929d27d89dbe101ed0c4eedb196964cba9` (merged Ternlo #166),
 OTP 29.0.5 and Elixir 1.20.4 on macOS arm64. The script checks the host
-source digest and both modules check interface version 1. Review the pinned
+source digest and reviewed access lock. Both modules check interface
+version 1. Review the pinned
 compiler, runtime, adapter and consumer before executing them. The digest
 does not establish trust. No release, persistent store, browser or services
 are required. From the Packages root, set `TERNLO_ROOT` to that checkout.
@@ -34,10 +37,12 @@ ternlo check examples/access
 ternlo test examples/access
 ternlo build --out .work/access examples/access
 examples/sessions/check.sh
-mix format --check-formatted examples/sessions/*.exs
+mix format --check-formatted examples/sessions/*.exs packages/sessions/*.exs packages/sessions/test/*.exs
 ```
 
-Expect seven access tests, eight verified artifacts and 37 session tests.
+Expect seven access tests and eight verified artifacts. One fresh VM runs
+eight [standalone tests](../../packages/sessions/test/consumer_test.exs)
+without the example. Another runs 39 session tests with the fixture.
 The example uses only the compiled freshness function from that build.
 Never add an unreviewed directory to the BEAM path. A failed prerequisite
 must stop the example. To retire it remove the explicit adapter and host
@@ -46,7 +51,7 @@ inclusion and discard the disposable domain. No application pin is changed.
 ## Boundary and evidence
 
 [The consumer](consumer.exs) checks the fixed adapter interface before startup.
-[SessionHost](session_host.exs) owns one synthetic principal, resource and
+[SessionHost](../../packages/sessions/session_host.exs) owns one synthetic principal, resource and
 effect per domain. The monitored launcher is the sole application caller.
 A private local transport receives one delivery and presents it on a fresh
 challenge in a later call. The sensitive owner holds the host binding.
@@ -88,8 +93,8 @@ deadline. Rejection retires only the matching operation. An expired duplicate
 cannot cancel a newer verification. The timely control commits once.
 
 After an unknown outcome the sole client may inspect the receipt or discard
-the domain. It must never retry the action. The fault helper discards a
-successful result locally. It does not simulate a VM failure or network.
+the domain. It must never retry the action. The [fixture](fixture.exs) asks its owner to
+return an unknown outcome after recording a successful write. It does not simulate a VM failure or network.
 Tests use a disposable VM with a single predicate trace on synthetic values.
 Do not enable tracing on the credential owner or recipient.
 
