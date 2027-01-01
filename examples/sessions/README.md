@@ -41,8 +41,9 @@ mix format --check-formatted examples/sessions/*.exs packages/sessions/*.exs pac
 ```
 
 Expect seven access tests and eight verified artifacts. One fresh VM runs
-eight [standalone tests](../../packages/sessions/test/consumer_test.exs)
-without the example. Another runs 43 session tests with the fixture.
+ten [standalone tests](../../packages/sessions/test/consumer_test.exs)
+without the example, including live idle expiry on memory and private ETS.
+Another runs 43 session tests with the fixture.
 The example uses only the compiled freshness function from that build.
 Never add an unreviewed directory to the BEAM path. A failed prerequisite
 must stop the example. To retire it remove the explicit adapter and host
