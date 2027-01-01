@@ -142,6 +142,59 @@ defmodule Packages.OfflineBoardTest do
       assert {:ok, _} = Web.form(d, :current)
     end
 
+    test "#{store}: a commit timeout is not a confirmed queue denial" do
+      {{owner, _, _} = d, _} = opened(@store)
+      {:ok, previous} = Web.form(d, :current)
+      {:ok, first} = Web.prepare(d, :current, :current, "first")
+      assert Web.commit(d, first) == :committed
+      {:ok, id} = Web.form(d, :current)
+      until = System.monotonic_time(:millisecond) + 250
+      {:ok, ticket} = Web.prepare(d, :current, :current, "late", until)
+      :ok = :sys.suspend(owner, 1_000)
+
+      try do
+        assert Web.commit(d, ticket) == :unknown
+      after
+        :ok = :sys.resume(owner, 1_000)
+      end
+
+      assert Web.receipt(d, id) == :unknown
+      assert Web.receipt(d, previous) == :committed
+      assert Web.commit(d, ticket) == :denied
+      assert Web.greeting(d, :current) == :member
+      assert Web.form(d, :current) == :denied
+      assert Web.prepare(d, :current, :current, "retry") == :denied
+      assert Web.board(d) == ["first"]
+      :ok = Web.close(d)
+    end
+
+    test "#{store}: abandoning the reconciliation reply cannot release the receipt" do
+      {{owner, key, _} = d, _} = opened(@store)
+      {:ok, id} = Web.form(d, :current)
+      {:ok, {^id, ref, until}} = Web.prepare(d, :current, :current, "first")
+      :ok = :sys.suspend(owner, 1_000)
+
+      try do
+        # Exercise the owner directly so the coordinator's local restriction
+        # cannot mask an early release by the receipt lookup.
+        commit = :gen_server.send_request(owner, {key, {:board, {:commit, id, ref}}, until})
+        assert :timeout = :gen_server.receive_response(commit, 0)
+        lookup = :gen_server.send_request(owner, {key, {:board, {:reconcile, id}}, until})
+        assert :timeout = :gen_server.receive_response(lookup, 0)
+      after
+        :ok = :sys.resume(owner, 1_000)
+      end
+
+      # A read from the same coordinator runs after the abandoned lookup.
+      assert Web.board(d) == ["first"]
+      assert Web.form(d, :current) == :denied
+      assert Web.receipt(d, id) == :committed
+      {:ok, _} = Web.form(d, :current)
+      {:ok, next} = Web.prepare(d, :current, :current, "second")
+      assert Web.commit(d, next) == :committed
+      assert Web.board(d) == ["first", "second"]
+    end
+
     test "#{store}: previously issued proof cannot cross a new session" do
       {d, _} = opened(@store)
       {:ok, _} = Web.form(d, :current)

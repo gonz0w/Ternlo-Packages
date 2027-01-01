@@ -42,11 +42,16 @@ slot and owner, current permission and expiry. One row replacement consumes
 the proof, appends the message, renews idle time and records the receipt.
 The offline board holds at most 32 messages.
 
-Cancellation before commit prevents the write. A simulated lost reply after
-commit leaves the outcome unresolved. The owner preserves the last receipt
-through reads and recovery and refuses new forms until the coordinator
-reconciles that submission in that domain. There is no automatic retry.
-Discarding the domain loses its in-memory evidence.
+Cancellation before commit prevents the write. The coordinator records the
+submission before dispatch and blocks further submissions on an unknown
+outcome. The owner keeps the receipt across reads and recovery. Lookup is
+read-only. Only after observing a matching commit does the coordinator
+acknowledge it to the owner and wait for confirmation before resuming.
+
+An explicit queue denial allows a new form. A timeout with no matching
+receipt leaves the coordinator blocked, even if an earlier receipt exists.
+Discard the disposable domain if the outcome cannot be confirmed. This
+loses its in-memory evidence. There is no automatic retry.
 
 The tests exercise memory and private ETS with simulated client inputs,
 outages and disconnects. They use both elapsed time and a controlled clock

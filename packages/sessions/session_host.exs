@@ -573,8 +573,12 @@ defmodule Packages.SessionHost do
     {:reply, proof_call(s, :retire, make_ref(), limit), %{s | proof: nil}}
   end
 
-  defp board({:reconcile, id}, s, %{receipt: {id, _}} = row, _) when is_reference(id),
-    do: {:reply, :committed, save(s, %{row | unresolved: nil})}
+  # Looking up a receipt cannot prove its reply reached the coordinator.
+  defp board({:reconcile, id}, s, %{receipt: {id, _}}, _) when is_reference(id),
+    do: {:reply, :committed, s}
+
+  defp board({:acknowledge, id}, s, %{receipt: {id, _}} = row, _) when is_reference(id),
+    do: {:reply, :ok, save(s, %{row | unresolved: nil})}
 
   defp board({:reconcile, _}, s, _, _), do: {:reply, :unknown, s}
 
