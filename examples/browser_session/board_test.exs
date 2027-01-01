@@ -196,23 +196,11 @@ defmodule Packages.OfflineBoardTest do
     end
 
     test "#{store}: a lost acknowledgement reply keeps the coordinator blocked" do
-      {{owner, key, _} = d, _} = opened(@store)
+      {d, _} = opened(@store)
       {:ok, id} = Web.form(d, :current)
       {:ok, ticket} = Web.prepare(d, :current, :current, "first")
       assert Web.commit(d, ticket, :drop_reply) == :unknown
-
-      # Split receipt lookup from acknowledgement to abandon only the latter reply.
-      until = System.monotonic_time(:millisecond) + 2_000
-      lookup = {key, {:board, {:reconcile, id}}, until}
-      assert GenServer.call(owner, lookup, 1_000) == :committed
-      :ok = :sys.suspend(owner, 1_000)
-
-      try do
-        ack = :gen_server.send_request(owner, {key, {:board, {:acknowledge, id}}, until})
-        assert :timeout = :gen_server.receive_response(ack, 0)
-      after
-        :ok = :sys.resume(owner, 1_000)
-      end
+      assert Web.receipt(d, id, :drop_ack_reply) == :unknown
 
       # Only the owner has cleared its restriction. Give it a valid proof so
       # a missing proof cannot explain the coordinator's refusal to prepare.
@@ -328,7 +316,7 @@ defmodule Packages.OfflineBoardTest do
     end
   end
 
-  # Ordered after the abandoned acknowledgement, this owner-only probe
+  # Ordered after the acknowledgement, this owner-only probe
   # succeeds only if the receipt no longer blocks a form grant.
   defp assert_owner_accepts_form({owner, key, client}) do
     ref = make_ref()
