@@ -51,6 +51,31 @@ defmodule Packages.SessionTest do
       assert Host.effects(host) == 0
     end
 
+    for {action, fault} <- [logout: :present, revoke: :clock] do
+      test "#{store}: failed #{action} preserves the committed receipt and retires pending work" do
+        {host, committed} = issued(@store)
+        assert Host.consume(host, committed) == :committed
+        assert Host.receipt(host, committed) == :committed
+        {:ok, pending} = Host.verify(host)
+
+        :ok = Fixture.simulate_provider_outage(host, unquote(fault))
+        assert Host.unquote(action)(host) == :unavailable
+        :ok = Fixture.restore_provider(host)
+
+        assert Host.consume(host, pending) == :denied
+        assert Host.receipt(host, pending) == :unknown
+        assert Host.receipt(host, committed) == :committed
+        assert Host.effects(host) == 1
+
+        {:ok, fresh} = Host.verify(host)
+        assert Host.consume(host, fresh) == :committed
+        assert Host.consume(host, fresh) == :denied
+        assert Host.receipt(host, fresh) == :committed
+        assert Host.effects(host) == 2
+        :ok = Host.close(host)
+      end
+    end
+
     test "#{store}: store outage after verification fences the operation across recovery" do
       {host, op} = issued(@store)
       :ok = Fixture.simulate_store_outage(host)
