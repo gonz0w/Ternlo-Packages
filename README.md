@@ -13,7 +13,9 @@ Read the [design](docs/DESIGN.md), [security boundaries](SECURITY.md),
 
 For browser-free session development, use the
 [trusted session adapter](packages/sessions/README.md) and its
-[paired checks](examples/sessions/README.md).
+[paired checks](examples/sessions/README.md). The separate
+[local OIDC evaluation](examples/oidc/README.md) requires approval for
+its dependencies and temporary synthetic provider.
 
 ## Delivery outcomes
 
