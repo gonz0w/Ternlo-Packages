@@ -77,6 +77,100 @@ defmodule Packages.SessionTest do
       assert Host.effects(host) == 1
     end
 
+    test "#{store}: recovery respects the exact idle boundary" do
+      for recovery <- [9_999, 10_000] do
+        clock = :atomics.new(1, [])
+        {host, old} = issued(@store, {:test, clock})
+        :atomics.put(clock, 1, 9_998)
+        :ok = Host.simulate_store_outage(host)
+        assert Host.consume(host, old) == :unavailable
+        :atomics.put(clock, 1, recovery)
+        :ok = Host.restore_store(host)
+        assert Host.consume(host, old) == :denied
+        assert Host.effects(host) == 0
+
+        if recovery == 10_000 do
+          assert Host.verify(host) == :denied
+          assert Host.effects(host) == 0
+        else
+          assert {:ok, fresh} = Host.verify(host)
+          assert Host.consume(host, fresh) == :committed
+          assert Host.consume(host, fresh) == :denied
+          assert Host.effects(host) == 1
+        end
+
+        :ok = Host.close(host)
+      end
+    end
+
+    test "#{store}: staging outage cannot issue or partially rotate" do
+      {:ok, host} = Host.open(@store)
+      :ok = Host.simulate_provider_outage(host, :stage)
+      assert Host.issue(host) == :unavailable
+      assert Host.collect(host) == :denied
+      :ok = Host.restore_provider(host)
+      :ok = Host.issue(host)
+      :ok = Host.collect(host)
+      {:ok, old} = Host.verify(host)
+
+      :ok = Host.simulate_provider_outage(host, :stage)
+      assert Host.rotate(host) == :unavailable
+      :ok = Host.restore_provider(host)
+      assert Host.collect(host) == :denied
+      assert Host.consume(host, old) == :denied
+      assert Host.effects(host) == 0
+      # The original verifier still works after a failed preparation.
+      assert {:ok, fresh} = Host.verify(host)
+      assert Host.consume(host, fresh) == :committed
+      assert Host.effects(host) == 1
+    end
+
+    test "#{store}: failed presentation supersedes the prior verification" do
+      {host, old} = issued(@store)
+      :ok = Host.simulate_provider_outage(host, :present)
+      assert Host.verify(host) == :unavailable
+      :ok = Host.restore_provider(host)
+      assert Host.consume(host, old) == :denied
+      assert Host.receipt(host, old) == :unknown
+      assert Host.effects(host) == 0
+      assert {:ok, fresh} = Host.verify(host)
+      assert Host.consume(host, fresh) == :committed
+    end
+
+    test "#{store}: missing time at consumption cannot leave a reusable operation" do
+      {host, old} = issued(@store)
+      :ok = Host.simulate_provider_outage(host, :clock)
+      assert Host.consume(host, old) == :unavailable
+      :ok = Host.restore_provider(host)
+      assert Host.consume(host, old) == :denied
+      assert Host.receipt(host, old) == :unknown
+      assert Host.effects(host) == 0
+      assert {:ok, fresh} = Host.verify(host)
+      assert Host.consume(host, fresh) == :committed
+    end
+
+    test "#{store}: missing time during re-verification clears the old operation" do
+      {host, old} = issued(@store)
+      :ok = Host.simulate_provider_outage(host, :clock)
+      assert Host.verify(host) == :unavailable
+      :ok = Host.restore_provider(host)
+      assert Host.consume(host, old) == :denied
+      assert Host.effects(host) == 0
+    end
+
+    test "#{store}: queued consumption retains its original deadline" do
+      {host, old} = issued(@store)
+      assert queued_consume(host, old, :expire) == :denied
+      assert Host.consume(host, old) == :denied
+      assert Host.receipt(host, old) == :unknown
+      assert Host.effects(host) == 0
+      {:ok, fresh} = Host.verify(host)
+      assert queued_consume(host, old, :expire) == :denied
+      assert queued_consume(host, fresh, :timely) == :committed
+      assert Host.consume(host, fresh) == :denied
+      assert Host.effects(host) == 1
+    end
+
     test "#{store}: unchanged authority permits exactly one effect" do
       {:ok, host} = Packages.SessionConsumer.open(@store)
       :ok = Host.issue(host)
@@ -204,6 +298,31 @@ defmodule Packages.SessionTest do
       assert Host.receipt(host, op) == :committed
       assert Host.effects(host) == 1
     end
+  end
+
+  # Hold the owner until the queued request reaches its absolute deadline.
+  defp queued_consume({pid, key}, op, mode) do
+    :ok = :sys.suspend(pid, 1_000)
+
+    request =
+      try do
+        budget = if mode == :expire, do: 20, else: 2_000
+        limit = System.monotonic_time(:millisecond) + budget
+        ref = :gen_server.send_request(pid, {key, {:consume, op}, limit})
+
+        if mode == :expire do
+          timer = :erlang.start_timer(limit, self(), :deadline, abs: true)
+          assert_receive {:timeout, ^timer, :deadline}, 1_000
+          assert System.monotonic_time(:millisecond) >= limit
+        end
+
+        ref
+      after
+        :ok = :sys.resume(pid, 1_000)
+      end
+
+    {:reply, result} = :gen_server.receive_response(request, 2_000)
+    result
   end
 
   defp issued(store, clock \\ :live) do

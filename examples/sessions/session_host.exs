@@ -59,6 +59,11 @@ defmodule Packages.SessionHost do
   def simulate_store_outage(host), do: call(host, :store_down)
   def restore_store(host), do: call(host, :store_up)
 
+  def simulate_provider_outage(host, point) when point in [:stage, :present, :clock],
+    do: call(host, {:provider_down, point})
+
+  def restore_provider(host), do: call(host, :provider_up)
+
   def consume(host, operation), do: call(host, {:consume, operation})
   def receipt(host, operation), do: call(host, {:receipt, operation})
 
@@ -146,16 +151,48 @@ defmodule Packages.SessionHost do
       {:stop, :normal, :ok, s}
     else
       deadline = P.deadline(s.cap, limit)
+      now = admission_time(s, action)
 
-      if is_integer(deadline) and P.now(s.cap) < deadline and Process.alive?(caller) do
-        request(action, s, deadline)
-      else
-        {:reply, :denied, s}
+      cond do
+        not is_integer(deadline) or not is_integer(now) ->
+          reject_request(action, s, :unavailable)
+
+        now >= deadline or not Process.alive?(caller) ->
+          reject_request(action, s, :denied)
+
+        true ->
+          request(action, s, deadline)
       end
     end
   end
 
   def handle_call(_, _, s), do: {:reply, :denied, s}
+
+  defp admission_time(%{fault: :clock}, action) when action != :provider_up, do: :unavailable
+  defp admission_time(s, _), do: P.now(s.cap)
+
+  # A spent request cannot be retried with a fresh deadline. A delayed
+  # duplicate must never cancel a newer verification. Offline recovery
+  # already drops pending authority before the store reopens.
+  defp reject_request({:consume, id}, s, reason) do
+    case load(s) do
+      %{pending: {^id, _, _, _, _}} = row -> discard_pending(s, row, reason)
+      _ -> {:reply, reason, s}
+    end
+  end
+
+  defp reject_request(action, s, :unavailable)
+       when action in [:verify, :rotate, :logout, :revoke] do
+    case load(s) do
+      :unavailable -> {:reply, :unavailable, s}
+      row -> discard_pending(s, row, :unavailable)
+    end
+  end
+
+  defp reject_request(_, s, reason), do: {:reply, reason, s}
+
+  defp discard_pending(s, %{pending: nil}, reason), do: {:reply, reason, s}
+  defp discard_pending(s, row, reason), do: {:reply, reason, save(s, %{row | pending: nil})}
 
   # The synthetic outage is outside the row. Recovery reopens the same store.
   defp request(:store_up, %{offline: true} = s, _) do
@@ -214,6 +251,18 @@ defmodule Packages.SessionHost do
     save(s, %{row | session: nil, pending: nil})
   end
 
+  # Fixed faults replace only the selected provider result in this synthetic domain.
+  defp stage(%{fault: :stage}, _), do: :unavailable
+  defp stage(s, deadline), do: P.stage(s.cap, deadline)
+
+  defp present(%{fault: :present}, _, _), do: :unavailable
+  defp present(s, slot, deadline), do: P.present(s.cap, slot, deadline)
+
+  defp dispatch({:provider_down, point}, _, s, _) when point in [:stage, :present, :clock],
+    do: {:reply, :ok, Map.put(s, :fault, point)}
+
+  defp dispatch(:provider_up, _, s, _), do: {:reply, :ok, Map.delete(s, :fault)}
+
   defp dispatch(:store_down, _, s, _), do: {:reply, :ok, Map.put(s, :offline, true)}
 
   defp dispatch(:effects, row, s, _), do: {:reply, row.effects, s}
@@ -238,14 +287,14 @@ defmodule Packages.SessionHost do
           :ok
 
         action == :rotate and current?(row.session, now) ->
-          P.present(s.cap, row.session.slot, deadline)
+          present(s, row.session.slot, deadline)
 
         true ->
           :denied
       end
 
     with :ok <- permission,
-         {:ok, slot} <- P.stage(s.cap, deadline) do
+         {:ok, slot} <- stage(s, deadline) do
       # The serialized owner keeps the original row stable across both waits.
       # Successful staging replaces its verifier, so a late commit must clear both.
       committed_at = tick(s)
@@ -270,6 +319,7 @@ defmodule Packages.SessionHost do
         {:reply, :denied, clear_session(s, row)}
       end
     else
+      :unavailable -> discard_pending(s, row, :unavailable)
       error -> {:reply, error, s}
     end
   end
@@ -290,7 +340,7 @@ defmodule Packages.SessionHost do
 
   defp dispatch(action, %{session: %{status: :active} = session} = row, s, deadline)
        when action in [:verify, :logout] do
-    case P.present(s.cap, session.slot, deadline) do
+    case present(s, session.slot, deadline) do
       :ok when action == :logout ->
         dispatch(:revoke, row, s, deadline)
 
@@ -311,7 +361,7 @@ defmodule Packages.SessionHost do
         {:reply, view, save(s, %{row | pending: pending})}
 
       error ->
-        {:reply, error, s}
+        discard_pending(s, row, error)
     end
   end
 
