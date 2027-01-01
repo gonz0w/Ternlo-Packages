@@ -13,11 +13,20 @@ defmodule DataExample do
     {["Database", "Int", "Deadline"], {"Result", [{"List", ["String"]}, "ServiceError"]}} =
       Ternlo.SQL.signature(queries, "lookup", nil)
 
+    {["Database", "Int", "Int", "Int", "Int", "Deadline"],
+     {"Result", [{"List", [{"#tuple", ["Int", "Int", "Int", "Int"]}]}, "ServiceError"]}} =
+      Ternlo.SQL.signature(queries, "page_window", nil)
+
     plan |> :json.encode() |> IO.iodata_to_binary() |> :json.decode()
   end
 
   # The synthetic host authorizes one fixed scope. Never accept request scope.
-  @operations %{reader: ["article"], writer: ["submit", "lookup"], receipt: ["lookup"]}
+  @operations %{
+    pages: ["page_window"],
+    reader: ["article"],
+    writer: ["submit", "lookup"],
+    receipt: ["lookup"]
+  }
   def grant(pool, plan, [1, 2] = scope, mode, limit) when is_map_key(@operations, mode) do
     names = Map.fetch!(@operations, mode)
     subset = Map.update!(plan, "queries", &Map.take(&1, names))

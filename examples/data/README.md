@@ -2,7 +2,7 @@
 
 This synthetic host example runs the pinned Ternlo SQL checker and BEAM
 pool from Elixir. It exercises internal development interfaces only.
-No Web framework, public service or paginated query is involved.
+The fixture runs without a Web framework or public service.
 
 Use the [isolated compiler setup](../../CONTRIBUTING.md#run-the-validation-example)
 at Ternlo 24079bbf56c95be938c57486985f6b6325459725. The development
@@ -23,7 +23,7 @@ It stops and removes that cluster on normal completion. Never run setup
 against a shared instance.
 
 [The host](data.exs) authorizes only site 1 and channel 2. It gives the
-reader a slug lookup and the writer a submission and lookup plan.
+reader a slug lookup, the pager a single read plan and the writer a submission and lookup plan.
 The host is trusted to select the operation, grant and scope. The SQL
 login alone does not enforce tenant isolation. A missing article yields
 an empty list. A visible row can have a null summary.
@@ -57,3 +57,27 @@ These tests use fixed snapshots. They do not implement a SQL continuation,
 read an entire table or guarantee consistency across concurrent mutations.
 The [checked SQL limitation](../../docs/CAPABILITIES.md#checked-postgresql-plans)
 still applies.
+
+## Checked snapshot traversal
+
+The same `--queries` run exercises [adjacent pages](../../tools/check_snapshots.exs)
+on PostgreSQL. Setup orders a fixed set of fictional rows by descending
+posting tick and ID within each scope and snapshot. It stores two rows per
+page plus one lookahead when available. Only setup sees the full source.
+The application role can only read this table. The [checked query](sql/queries/page_window.sql)
+selects one window by equality and returns at most three rows in slot order.
+An explicit flag distinguishes the start from the real position `(0, 0)`.
+
+The trusted [host](snapshot.exs) opens snapshot 1 (empty), 2 (exactly two
+rows) or 3 (five rows with a tie across pages). It keeps the latest state
+privately, discards prior states and reauthorizes the scope for each read.
+Start with a nil cursor. Give the caller only the rows and the returned
+local reference. On continuation require that exact reference and check
+the first row against the previous lookahead. Discard the state at
+`:done`. The reference cannot select a snapshot or grant authority.
+Reusing an old host state would defeat the stale cursor check.
+
+The test compares every returned page to the expected source rows and
+checks broken overlap, foreign positions, expiry and pool reuse. Completeness
+depends on correct setup. This design adds storage and assumes immutable
+data. It does not support live chronological continuation or updates.
