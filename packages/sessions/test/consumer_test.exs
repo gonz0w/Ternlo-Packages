@@ -30,6 +30,35 @@ defmodule SessionConsumerTest do
 
   for store <- [:memory, :ets] do
     @store store
+    test "#{store}: custom idle expiry denies both pending consumption and fresh verification" do
+      policy = %{idle_ms: 500, absolute_ms: 5_000}
+      {:ok, domain} = Sessions.open(@store, policy)
+
+      try do
+        started = System.monotonic_time(:millisecond)
+        :ok = Sessions.issue(domain)
+        :ok = Sessions.collect(domain)
+        {:ok, timely} = Sessions.verify(domain)
+        :committed = Sessions.consume(domain, timely)
+        1 = Sessions.effects(domain)
+
+        {:ok, pending} = Sessions.verify(domain)
+        observed = System.monotonic_time(:millisecond)
+        Process.sleep(policy.idle_ms + 100)
+        assert System.monotonic_time(:millisecond) - observed > policy.idle_ms
+
+        # A new verification replaces the pending operation, so consume first.
+        :denied = Sessions.consume(domain, pending)
+        :denied = Sessions.verify(domain)
+        1 = Sessions.effects(domain)
+
+        # Even counting setup, stay clear of the 2 s operation and 5 s absolute limits.
+        assert System.monotonic_time(:millisecond) - started < 1_500
+      after
+        Sessions.close(domain)
+      end
+    end
+
     test "#{store}: an application domain rejects fixture commands" do
       {:ok, {pid, key} = domain} = Sessions.open(@store)
 
