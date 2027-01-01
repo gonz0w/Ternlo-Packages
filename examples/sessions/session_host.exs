@@ -171,6 +171,7 @@ defmodule Packages.SessionHost do
       case s.clock do
         :live -> P.now(s.cap)
         {:test, clock} -> :atomics.get(clock, 1)
+        {:test_step, clock} -> :atomics.exchange(clock, 1, :atomics.get(clock, 2))
       end
 
     previous = Process.get(:last_session_tick, 0)
@@ -191,6 +192,11 @@ defmodule Packages.SessionHost do
   defp current?(%{status: :active} = session, now), do: within_lifetime?(session, now)
   defp current?(_, _), do: false
 
+  defp clear_session(s, row) do
+    :ok = P.invalidate(s.cap)
+    save(s, %{row | session: nil, pending: nil})
+  end
+
   defp dispatch(:effects, row, s, _), do: {:reply, row.effects, s}
 
   defp dispatch({:receipt, id}, row, s, _) do
@@ -198,8 +204,7 @@ defmodule Packages.SessionHost do
   end
 
   defp dispatch(:revoke, row, s, _) do
-    :ok = P.invalidate(s.cap)
-    {:reply, :ok, save(s, %{row | session: nil, pending: nil})}
+    {:reply, :ok, clear_session(s, row)}
   end
 
   defp dispatch(action, row, s, deadline) when action in [:issue, :rotate] do
@@ -222,20 +227,29 @@ defmodule Packages.SessionHost do
 
     with :ok <- permission,
          {:ok, slot} <- P.stage(s.cap, deadline) do
-      absolute = if action == :issue, do: now + @absolute, else: row.session.absolute
+      # The serialized owner keeps the original row stable across both waits.
+      # Successful staging replaces its verifier, so a late commit must clear both.
+      committed_at = tick(s)
 
-      session = %{
-        slot: slot,
-        status: :pending,
-        generation: row.generation + 1,
-        last: now,
-        idle: min(now + @idle, absolute),
-        absolute: absolute,
-        delivery: deadline
-      }
+      if committed_at >= 0 and (action == :issue or current?(row.session, committed_at)) and
+           Process.alive?(s.caller) and P.now(s.cap) < deadline do
+        absolute = if action == :issue, do: committed_at + @absolute, else: row.session.absolute
 
-      {:reply, :ok,
-       save(s, %{row | session: session, generation: row.generation + 1, pending: nil})}
+        session = %{
+          slot: slot,
+          status: :pending,
+          generation: row.generation + 1,
+          last: committed_at,
+          idle: min(committed_at + @idle, absolute),
+          absolute: absolute,
+          delivery: deadline
+        }
+
+        {:reply, :ok,
+         save(s, %{row | session: session, generation: row.generation + 1, pending: nil})}
+      else
+        {:reply, :denied, clear_session(s, row)}
+      end
     else
       error -> {:reply, error, s}
     end

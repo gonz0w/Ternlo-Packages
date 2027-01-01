@@ -122,6 +122,36 @@ defmodule Packages.SessionTest do
       assert Host.effects(host) == 0
     end
 
+    test "#{store}: rotation cannot replace a session expiring at commit" do
+      clock = :atomics.new(2, [])
+      {host, old} = issued(@store, {:test_step, clock})
+      # First observation at entry, subsequent observations at the idle deadline.
+      :atomics.put(clock, 1, 9_999)
+      :atomics.put(clock, 2, 10_000)
+      assert Host.rotate(host) == :denied
+      assert Host.collect(host) == :denied
+      assert Host.verify(host) == :denied
+      assert Host.consume(host, old) == :denied
+      assert Host.effects(host) == 0
+    end
+
+    test "#{store}: timely rotation starts the new idle interval at commit" do
+      clock = :atomics.new(2, [])
+      {host, old} = issued(@store, {:test_step, clock})
+      :atomics.put(clock, 1, 9_998)
+      :atomics.put(clock, 2, 9_999)
+      :ok = Host.rotate(host)
+      :ok = Host.collect(host)
+      assert Host.consume(host, old) == :denied
+
+      # Exactly expired if rotation used its entry tick.
+      :atomics.put(clock, 1, 19_998)
+      :atomics.put(clock, 2, 19_998)
+      assert {:ok, fresh} = Host.verify(host)
+      assert Host.consume(host, fresh) == :committed
+      assert Host.effects(host) == 1
+    end
+
     test "#{store}: renewals and rotation do not extend absolute expiry" do
       clock = :atomics.new(1, [])
       {host, _} = issued(@store, {:test, clock})

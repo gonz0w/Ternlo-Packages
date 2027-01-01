@@ -9,7 +9,7 @@ It requires only reviewed first-party source and the existing OTP toolchain.
 ## Reproduce
 
 Use a clean, reviewed Ternlo checkout at
-`f488e221d1ec0b75ea83ff08ee4cb10eb00d8ca4` (compiler base `ce8d045`),
+`412828929d27d89dbe101ed0c4eedb196964cba9` (merged Ternlo #166),
 OTP 29.0.5 and Elixir 1.20.4 on macOS arm64. The script checks the host
 source digest and both modules check interface version 1. Review the pinned
 compiler, runtime, adapter and consumer before executing them. The digest
@@ -37,7 +37,7 @@ examples/sessions/check.sh
 mix format --check-formatted examples/sessions/*.exs
 ```
 
-Expect seven access tests, eight verified artifacts and 19 session tests.
+Expect seven access tests, eight verified artifacts and 23 session tests.
 The example uses only the compiled freshness function from that build.
 Never add an unreviewed directory to the BEAM path. A failed prerequisite
 must stop the example. To retire it remove the explicit adapter and host
@@ -56,6 +56,11 @@ status and relative tick data only. Its result cannot commit an effect.
 The serialized owner authorizes one pending operation against the current
 slot, generation, caller and deadlines. Another verification replaces the
 pending operation. Logout, replacement or owner revocation invalidates it.
+Rotation rechecks the original lifetime, caller and request deadline after
+presentation and staging. A staging failure leaves the old verifier intact.
+Once staging succeeds, a failed recheck discards the replacement and pending
+operation. A timely replacement starts its idle interval at commit and keeps
+the original absolute deadline.
 The owner updates the session, consumption, counter and latest receipt as
 one row in process memory or private ETS. Both stores share the transition
 code and lose authority on restart. This makes no database atomicity claim.
