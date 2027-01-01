@@ -1,17 +1,31 @@
 defmodule Packages.SessionHost do
   @moduledoc """
-  Browser-free, single-principal development example. Each owner binds one
-  application caller, one synthetic recipient and one protected counter.
+  Browser-free development adapter. Each domain binds one trusted local
+  caller to a private recipient, one store and a fixed protected counter.
+  Keep the handle local. Always close it when the session domain is retired.
   """
   use GenServer
   alias Ternlo.SessionPrimitives, as: P
   @freshness :"packages.freshness"
-  @idle 10_000
-  @absolute 60_000
+  @defaults %{idle_ms: 10_000, absolute_ms: 60_000}
+  @opaque domain :: {pid(), reference()}
+  @type policy :: %{idle_ms: pos_integer(), absolute_ms: pos_integer()}
 
   def version, do: {:session_host, 1}
 
-  def open(store, clock \\ :live) when store in [:memory, :ets] do
+  @doc "Open a private domain. Policy durations are elapsed milliseconds."
+  @spec open(:memory | :ets, policy()) :: {:ok, domain()} | :denied | :unavailable
+  def open(store, policy \\ @defaults) do
+    key = make_ref()
+
+    case GenServer.start(__MODULE__, {self(), key, store, policy, :live}) do
+      {:ok, pid} -> {:ok, {pid, key}}
+      {:error, :denied} -> :denied
+      _ -> :unavailable
+    end
+  end
+
+  defp compatible? do
     required = [
       version: 0,
       open: 2,
@@ -23,19 +37,10 @@ defmodule Packages.SessionHost do
       invalidate: 1
     ]
 
-    if Code.ensure_loaded?(P) and
-         Enum.all?(required, fn {f, a} -> function_exported?(P, f, a) end) and
-         P.version() == version() and Code.ensure_loaded?(@freshness) and
-         function_exported?(@freshness, :current, 5) do
-      key = make_ref()
-
-      case GenServer.start(__MODULE__, {self(), key, store, clock}) do
-        {:ok, pid} -> {:ok, {pid, key}}
-        _ -> :unavailable
-      end
-    else
-      :unavailable
-    end
+    Code.ensure_loaded?(P) and
+      Enum.all?(required, fn {f, a} -> function_exported?(P, f, a) end) and
+      P.version() == version() and Code.ensure_loaded?(@freshness) and
+      function_exported?(@freshness, :current, 5)
   end
 
   for action <- [:issue, :collect, :rotate, :revoke, :logout, :effects, :close] do
@@ -56,20 +61,16 @@ defmodule Packages.SessionHost do
     end
   end
 
-  def simulate_store_outage(host), do: call(host, :store_down)
-  def restore_store(host), do: call(host, :store_up)
+  def consume(host, operation) when is_reference(operation), do: call(host, {:consume, operation})
+  def consume(_, _), do: :denied
 
-  def simulate_provider_outage(host, point) when point in [:stage, :present, :clock],
-    do: call(host, {:provider_down, point})
-
-  def restore_provider(host), do: call(host, :provider_up)
-
-  def consume(host, operation), do: call(host, {:consume, operation})
-  def receipt(host, operation), do: call(host, {:receipt, operation})
+  def receipt(host, operation) when is_reference(operation), do: call(host, {:receipt, operation})
+  def receipt(_, _), do: :denied
 
   # This client is bound to one launcher process. On an ambiguous result
   # it can only inspect the original receipt or dispose of the domain.
-  defp call({pid, key}, action) do
+  defp call({pid, key}, action)
+       when is_pid(pid) and node(pid) == node() and pid != self() and is_reference(key) do
     cond do
       not Process.alive?(pid) ->
         :unavailable
@@ -90,22 +91,27 @@ defmodule Packages.SessionHost do
     :exit, _ -> quarantine(key)
   end
 
+  defp call(_, _), do: :denied
+
   defp quarantine(key) do
     Process.put({__MODULE__, key}, :unknown)
     :unknown
   end
 
-  # Fixed synthetic fault on the caller side only. The writer sees the
-  # same operation and records the same receipt as a normal commit.
-  def simulate_lost_ack({_, key} = host, operation) do
-    case consume(host, operation) do
-      :committed -> quarantine(key)
-      other -> other
+  @impl true
+  def init({caller, key, store, %{idle_ms: idle, absolute_ms: absolute} = policy, mode})
+      when store in [:memory, :ets] and map_size(policy) == 2 and
+             is_integer(idle) and is_integer(absolute) and idle > 0 and idle <= absolute do
+    if compatible?() do
+      start_domain(caller, key, store, policy, mode)
+    else
+      {:stop, :unavailable}
     end
   end
 
-  @impl true
-  def init({caller, key, store, clock}) do
+  def init(_), do: {:stop, :denied}
+
+  defp start_domain(caller, key, store, policy, mode) do
     :erlang.process_flag(:sensitive, true)
     monitor = Process.monitor(caller)
     channel = make_ref()
@@ -117,10 +123,27 @@ defmodule Packages.SessionHost do
         transport(owner, channel, Process.monitor(owner), nil)
       end)
 
-    {:ok, cap} = P.open(recipient, channel)
-    db = if store == :ets, do: :ets.new(:session_example, [:private]), else: :memory
-    state = %{caller: caller, key: key, monitor: monitor, cap: cap, clock: clock, db: db}
-    {:ok, save(state, %{session: nil, pending: nil, receipt: nil, effects: 0, generation: 0})}
+    case P.open(recipient, channel) do
+      {:ok, cap} ->
+        db = if store == :ets, do: :ets.new(:sessions, [:private]), else: :memory
+
+        state = %{
+          caller: caller,
+          key: key,
+          monitor: monitor,
+          cap: cap,
+          mode: mode,
+          db: db,
+          policy: policy,
+          recipient: recipient,
+          channel: channel
+        }
+
+        {:ok, save(state, %{session: nil, pending: nil, receipt: nil, effects: 0, generation: 0})}
+
+      _ ->
+        {:stop, :unavailable}
+    end
   end
 
   # The transport holds the delivered bytes, never an index into the provider.
@@ -133,6 +156,9 @@ defmodule Packages.SessionHost do
       {^channel, :present, ^owner, nonce} ->
         send(owner, {nonce, token})
         transport(owner, channel, monitor, token)
+
+      {^channel, :forget, ^owner} ->
+        transport(owner, channel, monitor, nil)
 
       {:DOWN, ^monitor, :process, ^owner, _} ->
         :ok
@@ -195,7 +221,7 @@ defmodule Packages.SessionHost do
   defp discard_pending(s, row, reason), do: {:reply, reason, save(s, %{row | pending: nil})}
 
   # The synthetic outage is outside the row. Recovery reopens the same store.
-  defp request(:store_up, %{offline: true} = s, _) do
+  defp request(:store_up, %{offline: true, mode: {:fixture, _}} = s, _) do
     online = Map.delete(s, :offline)
     # Drop pre-outage authority before any queued call can see the reopened row.
     {:reply, :ok, save(online, %{load(online) | pending: nil})}
@@ -222,10 +248,11 @@ defmodule Packages.SessionHost do
   # Observe time even on a denial. Rollback cannot resurrect expired state.
   defp tick(s) do
     now =
-      case s.clock do
+      case s.mode do
         :live -> P.now(s.cap)
-        {:test, clock} -> :atomics.get(clock, 1)
-        {:test_step, clock} -> :atomics.exchange(clock, 1, :atomics.get(clock, 2))
+        {:fixture, :live} -> P.now(s.cap)
+        {:fixture, {:test, clock}} -> :atomics.get(clock, 1)
+        {:fixture, {:test_step, clock}} -> :atomics.exchange(clock, 1, :atomics.get(clock, 2))
       end
 
     previous = Process.get(:last_session_tick, 0)
@@ -246,7 +273,10 @@ defmodule Packages.SessionHost do
   defp current?(%{status: :active} = session, now), do: within_lifetime?(session, now)
   defp current?(_, _), do: false
 
+  defp forget(s), do: send(s.recipient, {s.channel, :forget, self()})
+
   defp clear_session(s, row) do
+    forget(s)
     :ok = P.invalidate(s.cap)
     save(s, %{row | session: nil, pending: nil})
   end
@@ -258,12 +288,18 @@ defmodule Packages.SessionHost do
   defp present(%{fault: :present}, _, _), do: :unavailable
   defp present(s, slot, deadline), do: P.present(s.cap, slot, deadline)
 
-  defp dispatch({:provider_down, point}, _, s, _) when point in [:stage, :present, :clock],
-    do: {:reply, :ok, Map.put(s, :fault, point)}
+  defp dispatch({:provider_down, point}, _, %{mode: {:fixture, _}} = s, _)
+       when point in [:stage, :present, :clock],
+       do: {:reply, :ok, Map.put(s, :fault, point)}
 
-  defp dispatch(:provider_up, _, s, _), do: {:reply, :ok, Map.delete(s, :fault)}
+  defp dispatch(:provider_up, _, %{mode: {:fixture, _}} = s, _),
+    do: {:reply, :ok, Map.delete(s, :fault)}
 
-  defp dispatch(:store_down, _, s, _), do: {:reply, :ok, Map.put(s, :offline, true)}
+  defp dispatch(:store_down, _, %{mode: {:fixture, _}} = s, _),
+    do: {:reply, :ok, Map.put(s, :offline, true)}
+
+  defp dispatch(:drop_ack, _, %{mode: {:fixture, _}} = s, _),
+    do: {:reply, :ok, Map.put(s, :drop_ack, true)}
 
   defp dispatch(:effects, row, s, _), do: {:reply, row.effects, s}
 
@@ -295,20 +331,22 @@ defmodule Packages.SessionHost do
 
     with :ok <- permission,
          {:ok, slot} <- stage(s, deadline) do
+      forget(s)
       # The serialized owner keeps the original row stable across both waits.
       # Successful staging replaces its verifier, so a late commit must clear both.
       committed_at = tick(s)
 
       if committed_at >= 0 and (action == :issue or current?(row.session, committed_at)) and
            Process.alive?(s.caller) and P.now(s.cap) < deadline do
-        absolute = if action == :issue, do: committed_at + @absolute, else: row.session.absolute
+        absolute =
+          if action == :issue, do: committed_at + s.policy.absolute_ms, else: row.session.absolute
 
         session = %{
           slot: slot,
           status: :pending,
           generation: row.generation + 1,
           last: committed_at,
-          idle: min(committed_at + @idle, absolute),
+          idle: min(committed_at + s.policy.idle_ms, absolute),
           absolute: absolute,
           delivery: deadline
         }
@@ -333,8 +371,7 @@ defmodule Packages.SessionHost do
       {:reply, :ok, save(s, %{row | session: %{session | status: :active}})}
     else
       error ->
-        P.invalidate(s.cap)
-        {:reply, if(error == false, do: :denied, else: error), save(s, %{row | session: nil})}
+        {:reply, if(error == false, do: :denied, else: error), clear_session(s, row)}
     end
   end
 
@@ -381,9 +418,14 @@ defmodule Packages.SessionHost do
 
     if now >= seen and current?(session, now) and Process.alive?(s.caller) and
          P.now(s.cap) < min(until, deadline) do
-      renewed = %{session | last: now, idle: min(now + @idle, session.absolute)}
+      renewed = %{session | last: now, idle: min(now + s.policy.idle_ms, session.absolute)}
       next = %{row | session: renewed, pending: nil, receipt: id, effects: row.effects + 1}
-      {:reply, :committed, save(s, next)}
+      committed = save(s, next)
+      # Exercise the real caller quarantine after a completed fixture write.
+      case committed do
+        %{drop_ack: true} -> {:reply, :unknown, Map.delete(committed, :drop_ack)}
+        _ -> {:reply, :committed, committed}
+      end
     else
       {:reply, :denied, save(s, %{row | pending: nil})}
     end

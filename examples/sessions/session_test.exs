@@ -3,6 +3,7 @@ ExUnit.start()
 defmodule Packages.SessionTest do
   use ExUnit.Case
   alias Packages.SessionHost, as: Host
+  alias Packages.SessionFixture, as: Fixture
 
   test "compiled policy sees only a redacted projection in the consumer process" do
     {:ok, host} = Packages.SessionConsumer.open(:memory)
@@ -52,12 +53,12 @@ defmodule Packages.SessionTest do
 
     test "#{store}: store outage after verification fences the operation across recovery" do
       {host, op} = issued(@store)
-      :ok = Host.simulate_store_outage(host)
+      :ok = Fixture.simulate_store_outage(host)
       assert Host.consume(host, op) == :unavailable
       assert Host.verify(host) == :unavailable
       assert Host.receipt(host, op) == :unavailable
 
-      :ok = Host.restore_store(host)
+      :ok = Fixture.restore_store(host)
       assert Host.effects(host) == 0
       assert Host.receipt(host, op) == :unknown
       assert Host.consume(host, op) == :denied
@@ -70,10 +71,36 @@ defmodule Packages.SessionTest do
 
       # Recovery preserves committed state even if no call observed the outage.
       {:ok, pending} = Host.verify(host)
-      :ok = Host.simulate_store_outage(host)
-      :ok = Host.restore_store(host)
+      :ok = Fixture.simulate_store_outage(host)
+      :ok = Fixture.restore_store(host)
       assert Host.consume(host, pending) == :denied
       assert Host.receipt(host, fresh) == :committed
+      assert Host.effects(host) == 1
+    end
+
+    test "#{store}: custom idle renewal and rotation respect the original absolute limit" do
+      policy = %{idle_ms: 4, absolute_ms: 9}
+      clock = :atomics.new(1, [])
+      {:ok, host} = Fixture.open(@store, {:test, clock}, policy)
+      :ok = Host.issue(host)
+      :ok = Host.collect(host)
+      :atomics.put(clock, 1, 4)
+      assert Host.verify(host) == :denied
+      :ok = Host.revoke(host)
+
+      :ok = Host.issue(host)
+      :ok = Host.collect(host)
+      :atomics.put(clock, 1, 7)
+      {:ok, op} = Host.verify(host)
+      assert Host.consume(host, op) == :committed
+      :atomics.put(clock, 1, 10)
+      :ok = Host.rotate(host)
+      :ok = Host.collect(host)
+      :atomics.put(clock, 1, 12)
+      assert {:ok, pending} = Host.verify(host)
+      :atomics.put(clock, 1, 13)
+      assert Host.consume(host, pending) == :denied
+      assert Host.verify(host) == :denied
       assert Host.effects(host) == 1
     end
 
@@ -82,10 +109,10 @@ defmodule Packages.SessionTest do
         clock = :atomics.new(1, [])
         {host, old} = issued(@store, {:test, clock})
         :atomics.put(clock, 1, 9_998)
-        :ok = Host.simulate_store_outage(host)
+        :ok = Fixture.simulate_store_outage(host)
         assert Host.consume(host, old) == :unavailable
         :atomics.put(clock, 1, recovery)
-        :ok = Host.restore_store(host)
+        :ok = Fixture.restore_store(host)
         assert Host.consume(host, old) == :denied
         assert Host.effects(host) == 0
 
@@ -104,18 +131,18 @@ defmodule Packages.SessionTest do
     end
 
     test "#{store}: staging outage cannot issue or partially rotate" do
-      {:ok, host} = Host.open(@store)
-      :ok = Host.simulate_provider_outage(host, :stage)
+      {:ok, host} = Fixture.open(@store)
+      :ok = Fixture.simulate_provider_outage(host, :stage)
       assert Host.issue(host) == :unavailable
       assert Host.collect(host) == :denied
-      :ok = Host.restore_provider(host)
+      :ok = Fixture.restore_provider(host)
       :ok = Host.issue(host)
       :ok = Host.collect(host)
       {:ok, old} = Host.verify(host)
 
-      :ok = Host.simulate_provider_outage(host, :stage)
+      :ok = Fixture.simulate_provider_outage(host, :stage)
       assert Host.rotate(host) == :unavailable
-      :ok = Host.restore_provider(host)
+      :ok = Fixture.restore_provider(host)
       assert Host.collect(host) == :denied
       assert Host.consume(host, old) == :denied
       assert Host.effects(host) == 0
@@ -127,9 +154,9 @@ defmodule Packages.SessionTest do
 
     test "#{store}: failed presentation supersedes the prior verification" do
       {host, old} = issued(@store)
-      :ok = Host.simulate_provider_outage(host, :present)
+      :ok = Fixture.simulate_provider_outage(host, :present)
       assert Host.verify(host) == :unavailable
-      :ok = Host.restore_provider(host)
+      :ok = Fixture.restore_provider(host)
       assert Host.consume(host, old) == :denied
       assert Host.receipt(host, old) == :unknown
       assert Host.effects(host) == 0
@@ -139,9 +166,9 @@ defmodule Packages.SessionTest do
 
     test "#{store}: missing time at consumption cannot leave a reusable operation" do
       {host, old} = issued(@store)
-      :ok = Host.simulate_provider_outage(host, :clock)
+      :ok = Fixture.simulate_provider_outage(host, :clock)
       assert Host.consume(host, old) == :unavailable
-      :ok = Host.restore_provider(host)
+      :ok = Fixture.restore_provider(host)
       assert Host.consume(host, old) == :denied
       assert Host.receipt(host, old) == :unknown
       assert Host.effects(host) == 0
@@ -151,9 +178,9 @@ defmodule Packages.SessionTest do
 
     test "#{store}: missing time during re-verification clears the old operation" do
       {host, old} = issued(@store)
-      :ok = Host.simulate_provider_outage(host, :clock)
+      :ok = Fixture.simulate_provider_outage(host, :clock)
       assert Host.verify(host) == :unavailable
-      :ok = Host.restore_provider(host)
+      :ok = Fixture.restore_provider(host)
       assert Host.consume(host, old) == :denied
       assert Host.effects(host) == 0
     end
@@ -216,7 +243,7 @@ defmodule Packages.SessionTest do
 
     test "#{store}: collection cannot activate pending issuance after absolute expiry" do
       clock = :atomics.new(1, [])
-      {:ok, host} = Host.open(@store, {:test, clock})
+      {:ok, host} = Fixture.open(@store, {:test, clock})
       :ok = Host.issue(host)
       :atomics.put(clock, 1, 60_000)
       assert Host.collect(host) == :denied
@@ -292,7 +319,7 @@ defmodule Packages.SessionTest do
 
     test "#{store}: lost acknowledgement fences resubmission and retains receipt" do
       {host, op} = issued(@store)
-      assert Host.simulate_lost_ack(host, op) == :unknown
+      assert Fixture.simulate_lost_ack(host, op) == :unknown
       assert Host.consume(host, op) == :denied
       assert Host.verify(host) == :denied
       assert Host.receipt(host, op) == :committed
@@ -326,7 +353,7 @@ defmodule Packages.SessionTest do
   end
 
   defp issued(store, clock \\ :live) do
-    {:ok, host} = Host.open(store, clock)
+    {:ok, host} = Fixture.open(store, clock)
     :ok = Host.issue(host)
     :ok = Host.collect(host)
     {:ok, op} = Host.verify(host)

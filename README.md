@@ -11,6 +11,10 @@ to check a page number and multilingual text with no service grants. The
 Read the [design](docs/DESIGN.md), [security boundaries](SECURITY.md),
 [project policy](PROJECT.md) and [contribution checks](CONTRIBUTING.md).
 
+For browser-free session development, use the
+[trusted session adapter](packages/sessions/README.md) and its
+[paired checks](examples/sessions/README.md).
+
 ## Delivery outcomes
 
 - [P1 · Workspace and validation](https://github.com/gonz0w/Ternlo-Packages/milestone/1) — One standalone library builds, tests and resolves from a clean consumer with no Web dependency.
