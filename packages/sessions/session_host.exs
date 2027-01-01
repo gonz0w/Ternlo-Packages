@@ -111,9 +111,17 @@ defmodule Packages.SessionHost do
 
   def init(_), do: {:stop, :denied}
 
-  defp start_domain(caller, key, store, policy, mode) do
-    :erlang.process_flag(:sensitive, true)
-    monitor = Process.monitor(caller)
+  # A separate, explicitly selected test domain can bind a private local
+  # recipient at startup. A running domain can never switch recipients.
+  defp start_domain(caller, key, store, policy, {:offline, recipient, channel})
+       when is_pid(recipient) and node(recipient) == node() and recipient != caller and
+              is_reference(channel) do
+    bind_domain(caller, key, store, policy, :offline, recipient, channel)
+  end
+
+  defp start_domain(caller, key, store, policy, mode)
+       when mode == :live or
+              (is_tuple(mode) and tuple_size(mode) == 2 and elem(mode, 0) == :fixture) do
     channel = make_ref()
     owner = self()
 
@@ -122,6 +130,16 @@ defmodule Packages.SessionHost do
         :erlang.process_flag(:sensitive, true)
         transport(owner, channel, Process.monitor(owner), nil)
       end)
+
+    bind_domain(caller, key, store, policy, mode, recipient, channel)
+  end
+
+  defp start_domain(_, _, _, _, _), do: {:stop, :denied}
+
+  defp bind_domain(caller, key, store, policy, mode, recipient, channel) do
+    :erlang.process_flag(:sensitive, true)
+    monitor = Process.monitor(caller)
+    recipient_monitor = if mode == :offline, do: Process.monitor(recipient)
 
     case P.open(recipient, channel) do
       {:ok, cap} ->
@@ -136,6 +154,7 @@ defmodule Packages.SessionHost do
           db: db,
           policy: policy,
           recipient: recipient,
+          recipient_monitor: recipient_monitor,
           channel: channel
         }
 
@@ -169,6 +188,10 @@ defmodule Packages.SessionHost do
   def format_status(_), do: %{state: :redacted}
   @impl true
   def handle_info({:DOWN, m, :process, _, _}, %{monitor: m} = s), do: {:stop, :normal, s}
+
+  def handle_info({:DOWN, m, :process, pid, _}, %{recipient_monitor: m, recipient: pid} = s),
+    do: {:stop, :normal, s}
+
   def handle_info(_, s), do: {:noreply, s}
 
   @impl true
@@ -220,6 +243,25 @@ defmodule Packages.SessionHost do
   defp discard_pending(s, %{pending: nil}, reason), do: {:reply, reason, s}
   defp discard_pending(s, row, reason), do: {:reply, reason, save(s, %{row | pending: nil})}
 
+  # The primitive nonce carries no request ID. This marker and the one
+  # following challenge are sent by the same owner, in that order.
+  defp request({:session, ref, action}, %{mode: :offline} = s, deadline)
+       when is_reference(ref) and action in [:collect, :verify] do
+    row = load(s)
+
+    if action == :verify and not match?(%{status: :active}, row.session) do
+      {:reply, :no_session, s}
+    else
+      send(s.recipient, {s.channel, :begin, self(), ref, action})
+      dispatch(action, row, s, deadline)
+    end
+  end
+
+  # A greeting may inspect membership, never authorize the counter.
+  defp request(action, %{mode: :offline} = s, _)
+       when action not in [:issue, :revoke, :effects],
+       do: {:reply, :denied, s}
+
   # The synthetic outage is outside the row. Recovery reopens the same store.
   defp request(:store_up, %{offline: true, mode: {:fixture, _}} = s, _) do
     online = Map.delete(s, :offline)
@@ -250,6 +292,7 @@ defmodule Packages.SessionHost do
     now =
       case s.mode do
         :live -> P.now(s.cap)
+        :offline -> P.now(s.cap)
         {:fixture, :live} -> P.now(s.cap)
         {:fixture, {:test, clock}} -> :atomics.get(clock, 1)
         {:fixture, {:test_step, clock}} -> :atomics.exchange(clock, 1, :atomics.get(clock, 2))
@@ -394,6 +437,7 @@ defmodule Packages.SessionHost do
             {nil, nil}
           end
 
+        pending = if s.mode == :offline, do: nil, else: pending
         view = {:projection, id, session.generation, row.generation, times, now}
         {:reply, view, save(s, %{row | pending: pending})}
 
