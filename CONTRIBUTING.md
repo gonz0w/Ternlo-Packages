@@ -278,3 +278,8 @@ Use [the sessions guide](examples/sessions/README.md) for the paired
 development candidate. Its tested compiler revision differs from the
 default pin above. Keep the existing access fixture and review its lock
 independently. Never approve a digest supplied by a runner.
+
+For the [offline browser-session experiment](examples/browser_session/README.md),
+use the same reviewed build and run `examples/browser_session/check.sh`.
+It runs the session checks first, then exercises request presentation,
+form expiry, atomic writes and receipt recovery on memory and private ETS.

@@ -113,10 +113,30 @@ defmodule Packages.SessionHost do
 
   # A separate, explicitly selected test domain can bind a private local
   # recipient at startup. A running domain can never switch recipients.
-  defp start_domain(caller, key, store, policy, {:offline, recipient, channel})
+  defp start_domain(caller, key, store, policy, {:offline, recipient, channel, proof, clock})
        when is_pid(recipient) and node(recipient) == node() and recipient != caller and
-              is_reference(channel) do
-    bind_domain(caller, key, store, policy, :offline, recipient, channel)
+              is_reference(channel) and is_pid(proof) and node(proof) == node() and
+              proof != recipient do
+    with {:ok, s} <- bind_domain(caller, key, store, policy, :offline, recipient, channel) do
+      state =
+        Map.merge(s, %{
+          proof: proof,
+          proof_monitor: Process.monitor(proof),
+          clock: clock
+        })
+
+      row =
+        Map.merge(load(s), %{
+          entries: [],
+          permission: 1,
+          form: nil,
+          grant: nil,
+          attempt: nil,
+          unresolved: nil
+        })
+
+      {:ok, save(state, row)}
+    end
   end
 
   defp start_domain(caller, key, store, policy, mode)
@@ -192,6 +212,9 @@ defmodule Packages.SessionHost do
   def handle_info({:DOWN, m, :process, pid, _}, %{recipient_monitor: m, recipient: pid} = s),
     do: {:stop, :normal, s}
 
+  def handle_info({:DOWN, m, :process, pid, _}, %{proof_monitor: m, proof: pid} = s),
+    do: {:noreply, %{s | proof: nil}}
+
   def handle_info(_, s), do: {:noreply, s}
 
   @impl true
@@ -209,6 +232,17 @@ defmodule Packages.SessionHost do
         now >= deadline or not Process.alive?(caller) ->
           reject_request(action, s, :denied)
 
+        s.mode == :offline and action == {:board, {:interrupt, :restore}} ->
+          online = Map.drop(s, [:offline, :fault])
+          {:reply, :ok, save(online, clear_form(load(online)))}
+
+        s.mode == :offline and match?(%{offline: true}, s) ->
+          {:reply, :unavailable, s}
+
+        s.mode == :offline and match?({:board, _}, action) ->
+          {:board, command} = action
+          board(command, s, load(s), limit)
+
         true ->
           request(action, s, deadline)
       end
@@ -217,6 +251,7 @@ defmodule Packages.SessionHost do
 
   def handle_call(_, _, s), do: {:reply, :denied, s}
 
+  defp admission_time(%{mode: :offline} = s, {:board, {:interrupt, :restore}}), do: P.now(s.cap)
   defp admission_time(%{fault: :clock}, action) when action != :provider_up, do: :unavailable
   defp admission_time(s, _), do: P.now(s.cap)
 
@@ -245,15 +280,44 @@ defmodule Packages.SessionHost do
 
   # The primitive nonce carries no request ID. This marker and the one
   # following challenge are sent by the same owner, in that order.
-  defp request({:session, ref, action}, %{mode: :offline} = s, deadline)
-       when is_reference(ref) and action in [:collect, :verify] do
+  defp request({:session, ref, :collect}, %{mode: :offline} = s, deadline)
+       when is_reference(ref) do
+    send(s.recipient, {s.channel, :begin, self(), ref, :collect})
+    dispatch(:collect, load(s), s, deadline)
+  end
+
+  defp request({:visit, ref, purpose}, %{mode: :offline} = s, deadline)
+       when is_reference(ref) and purpose in [:read, :form, :post] do
+    # An expired commit may never reach the owner. Retire its authority
+    # on the next admission without disturbing an unresolved receipt.
+    now = System.monotonic_time(:millisecond)
+
+    s =
+      case load(s) do
+        %{attempt: {_, _, limit, _, _}} = stale when limit <= now -> save(s, clear_form(stale))
+        _ -> s
+      end
+
     row = load(s)
 
-    if action == :verify and not match?(%{status: :active}, row.session) do
-      {:reply, :no_session, s}
+    if match?(%{status: :active}, row.session) do
+      send(s.recipient, {s.channel, :begin, self(), ref, :verify})
+      {:reply, result, next} = dispatch(:verify, row, s, deadline)
+
+      grant =
+        case result do
+          {:projection, id, generation, _, _, _}
+          when is_reference(id) and purpose != :read and is_nil(row.attempt) and
+                 is_nil(row.unresolved) ->
+            {ref, id, purpose, generation, deadline}
+
+          _ ->
+            nil
+        end
+
+      {:reply, result, save(next, %{load(next) | grant: grant})}
     else
-      send(s.recipient, {s.channel, :begin, self(), ref, action})
-      dispatch(action, row, s, deadline)
+      {:reply, :no_session, s}
     end
   end
 
@@ -291,11 +355,23 @@ defmodule Packages.SessionHost do
   defp tick(s) do
     now =
       case s.mode do
-        :live -> P.now(s.cap)
-        :offline -> P.now(s.cap)
-        {:fixture, :live} -> P.now(s.cap)
-        {:fixture, {:test, clock}} -> :atomics.get(clock, 1)
-        {:fixture, {:test_step, clock}} -> :atomics.exchange(clock, 1, :atomics.get(clock, 2))
+        :live ->
+          P.now(s.cap)
+
+        :offline ->
+          case s.clock do
+            :live -> P.now(s.cap)
+            {:test, clock} -> :atomics.get(clock, 1)
+          end
+
+        {:fixture, :live} ->
+          P.now(s.cap)
+
+        {:fixture, {:test, clock}} ->
+          :atomics.get(clock, 1)
+
+        {:fixture, {:test_step, clock}} ->
+          :atomics.exchange(clock, 1, :atomics.get(clock, 2))
       end
 
     previous = Process.get(:last_session_tick, 0)
@@ -321,6 +397,7 @@ defmodule Packages.SessionHost do
   defp clear_session(s, row) do
     forget(s)
     :ok = P.invalidate(s.cap)
+    row = if s.mode == :offline, do: clear_form(row), else: row
     save(s, %{row | session: nil, pending: nil})
   end
 
@@ -476,4 +553,169 @@ defmodule Packages.SessionHost do
   end
 
   defp dispatch(_, _, s, _), do: {:reply, :denied, s}
+
+  # Fixed offline composition. Only this owner can replace the board row.
+  defp clear_form(row), do: %{row | form: nil, attempt: nil, grant: nil}
+
+  defp board({:interrupt, :store_down}, s, _, _),
+    do: {:reply, :ok, Map.put(s, :offline, true)}
+
+  defp board({:interrupt, :provider_down}, s, _, _),
+    do: {:reply, :ok, Map.put(s, :fault, :clock)}
+
+  defp board(:board, s, row, _), do: {:reply, Enum.reverse(row.entries), s}
+
+  defp board({:interrupt, :permission}, s, row, _),
+    do: {:reply, :ok, save(s, %{row | permission: row.permission + 1})}
+
+  # Leave the prepared row intact so commit must detect the loss.
+  defp board({:interrupt, :proof_loss}, s, _, limit) do
+    {:reply, proof_call(s, :retire, make_ref(), limit), %{s | proof: nil}}
+  end
+
+  defp board({:reconcile, id}, s, %{receipt: {id, _}} = row, _) when is_reference(id),
+    do: {:reply, :committed, save(s, %{row | unresolved: nil})}
+
+  defp board({:reconcile, _}, s, _, _), do: {:reply, :unknown, s}
+
+  defp board({:cancel, id, ref}, s, %{attempt: {id, ref, _, _, _}} = row, _),
+    do: {:reply, :ok, save(s, clear_form(row))}
+
+  defp board({:cancel, id, ref}, s, %{receipt: {id, ref}}, _) when is_reference(id),
+    do: {:reply, :committed, s}
+
+  defp board(
+         {:continue, ref, op, intent},
+         s,
+         %{
+           grant: {ref, op, purpose, generation, deadline},
+           generation: generation,
+           attempt: nil,
+           unresolved: nil,
+           permission: 1
+         } = row,
+         limit
+       ) do
+    row = %{row | grant: nil}
+    s = save(s, row)
+
+    if deadline == P.deadline(s.cap, limit) and live?(s, row, limit, tick(s)) do
+      case {purpose, intent} do
+        {:form, {:form, mode}} when mode in [:publish, :cancel, :reject_handoff] ->
+          stage_form(s, row, ref, limit, mode)
+
+        {:post, {:post, input, text}} ->
+          prepare_post(s, row, ref, limit, input, text)
+
+        _ ->
+          {:reply, :denied, s}
+      end
+    else
+      {:reply, :denied, s}
+    end
+  end
+
+  defp board(
+         {:commit, id, ref},
+         s,
+         %{attempt: {id, ref, limit, text, slot}, form: %{id: id, slot: slot}, unresolved: nil} =
+           row,
+         limit
+       ) do
+    now = tick(s)
+
+    if valid_form?(s, row, limit, now) do
+      session = %{
+        row.session
+        | last: now,
+          idle: min(now + s.policy.idle_ms, row.session.absolute)
+      }
+
+      next = %{
+        clear_form(row)
+        | entries: [text | row.entries],
+          effects: row.effects + 1,
+          session: session,
+          receipt: {id, ref},
+          unresolved: id
+      }
+
+      {:reply, :committed, save(s, next)}
+    else
+      {:reply, :denied, save(s, clear_form(row))}
+    end
+  end
+
+  defp board(_, s, _, _), do: {:reply, :denied, s}
+
+  defp live?(s, row, limit, now) do
+    current?(row.session, now) and row.permission == 1 and
+      Process.alive?(s.caller) and Process.alive?(s.recipient) and
+      is_pid(s.proof) and Process.alive?(s.proof) and System.monotonic_time(:millisecond) < limit
+  end
+
+  defp valid_form?(s, row, limit, now) do
+    form = row.form
+
+    form != nil and form.owner == s.proof and form.generation == row.generation and
+      form.permission == row.permission and now < form.expires and live?(s, row, limit, now)
+  end
+
+  defp stage_form(s, row, ref, limit, mode) do
+    # Never restore an old slot after attempting replacement.
+    row = clear_form(row)
+    s = save(s, row)
+
+    with {:staged, slot} <- proof_call(s, :stage, ref, limit),
+         now = tick(s),
+         true <- live?(s, row, limit, now),
+         :ok <- proof_call(s, mode, ref, limit),
+         true <- live?(s, row, limit, tick(s)) do
+      form = %{
+        id: make_ref(),
+        owner: s.proof,
+        slot: slot,
+        generation: row.generation,
+        permission: row.permission,
+        expires: min(now + 30_000, min(row.session.idle, row.session.absolute))
+      }
+
+      {:reply, {:ok, form.id}, save(s, %{row | form: form})}
+    else
+      _ -> retire_proof(s, row)
+    end
+  end
+
+  defp prepare_post(s, row, ref, limit, input, text) do
+    with true <- valid_form?(s, row, limit, tick(s)),
+         :ok <- proof_call(s, {:present, row.form.slot, input}, ref, limit),
+         true <-
+           is_binary(text) and byte_size(text) <= 1024 and String.valid?(text) and
+             String.trim(text) != "" and length(String.to_charlist(text)) <= 120,
+         true <- row.effects < 32,
+         true <- valid_form?(s, row, limit, tick(s)) do
+      id = row.form.id
+
+      {:reply, {:ok, {id, ref, limit}},
+       save(s, %{row | attempt: {id, ref, limit, text, row.form.slot}})}
+    else
+      :unavailable -> retire_proof(s, row)
+      _ -> {:reply, :denied, s}
+    end
+  end
+
+  defp proof_call(s, command, ref, limit) do
+    case limit - System.monotonic_time(:millisecond) do
+      left when left in 1..2000 -> GenServer.call(s.proof, {command, ref, limit}, left)
+      _ -> :unavailable
+    end
+  catch
+    :exit, _ -> :unavailable
+  end
+
+  defp retire_proof(s, row) do
+    # A pending handoff may outlive the deadline. Never reuse that owner.
+    if is_pid(s.proof), do: send(s.proof, {:discard, self()})
+    {:reply, :unavailable, save(%{s | proof: nil}, clear_form(row))}
+  end
 end

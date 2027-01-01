@@ -1,4 +1,5 @@
 ExUnit.start()
+Code.require_file("board_test.exs", __DIR__)
 
 defmodule Packages.BrowserSessionTest do
   use ExUnit.Case

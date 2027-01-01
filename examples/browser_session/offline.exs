@@ -3,18 +3,25 @@ defmodule Packages.OfflineSession do
   alias Packages.{OfflineRecipient, SessionHost}
   @freshness :"packages.freshness"
 
-  def open(store) do
+  def open(store, clock \\ :live) do
     channel = make_ref()
     key = make_ref()
-    policy = %{idle_ms: 10_000, absolute_ms: 60_000}
+    policy = %{idle_ms: 45_000, absolute_ms: 60_000}
     {:ok, client} = GenServer.start(OfflineRecipient, self())
 
-    case GenServer.start(SessionHost, {self(), key, store, policy, {:offline, client, channel}}) do
+    {:ok, proof} = GenServer.start(Packages.OfflineProof, self())
+
+    case GenServer.start(
+           SessionHost,
+           {self(), key, store, policy, {:offline, client, channel, proof, clock}}
+         ) do
       {:ok, owner} ->
+        :ok = GenServer.call(proof, {:bind, owner})
         :ok = GenServer.call(client, {:bind, owner, channel})
         {:ok, {owner, key, client}}
 
       _ ->
+        GenServer.stop(proof)
         GenServer.stop(client)
         :unavailable
     end
@@ -40,18 +47,74 @@ defmodule Packages.OfflineSession do
     end
   end
 
-  def greeting({owner, key, client} = domain, input, until \\ deadline())
-      when input in [:current, :missing, :wrong, :previous] do
+  def greeting(domain, input, until \\ deadline()), do: visit(domain, input, :read, until)
+
+  def form(domain, cookie, mode \\ :publish) when mode in [:publish, :cancel, :reject_handoff],
+    do: visit(domain, cookie, {:form, mode}, deadline())
+
+  def prepare(domain, cookie, proof, message, until \\ deadline())
+
+  def prepare(domain, cookie, proof, message, until)
+      when proof in [:current, :wrong, :missing, :previous] and is_binary(message) and
+             byte_size(message) <= 1024,
+      do: visit(domain, cookie, {:post, proof, message}, until)
+
+  def prepare(_, _, _, _, _), do: :denied
+
+  def board(domain), do: command(domain, :board)
+  def receipt(domain, id), do: command(domain, {:reconcile, id})
+  def interrupt(domain, :revoke), do: revoke(domain)
+  def interrupt(domain, event), do: command(domain, {:interrupt, event})
+  def cancel(domain, {id, ref, _}), do: command(domain, {:cancel, id, ref})
+
+  def commit(domain, {id, ref, until}, mode \\ :reply) do
+    case command(domain, {:commit, id, ref}, until) do
+      :committed when mode == :drop_reply ->
+        :unknown
+
+      :committed ->
+        case command(domain, {:reconcile, id}, until) do
+          :committed -> :committed
+          _ -> :unknown
+        end
+
+      status ->
+        status
+    end
+  end
+
+  defp command({owner, key, _}, action, until \\ deadline()) do
+    case until - System.monotonic_time(:millisecond) do
+      left when left in 1..2000 -> GenServer.call(owner, {key, {:board, action}, until}, left)
+      _ -> :denied
+    end
+  catch
+    :exit, _ -> :unknown
+  end
+
+  defp visit({owner, key, client} = domain, input, intent, until)
+       when input in [:current, :missing, :wrong, :previous] do
     ref = make_ref()
+    purpose = if is_tuple(intent), do: elem(intent, 0), else: intent
 
     with {:ready, ^ref} <- invoke(client, {:arm, ref, input, until}, until),
-         result = invoke(owner, {key, {:session, ref, :verify}, until}, until),
-         finish = if(result == :no_session, do: :no_session, else: :finish),
+         result = invoke(owner, {key, {:visit, ref, purpose}, until}, until),
+         finish = if(result in [:no_session, :unavailable], do: :no_session, else: :finish),
          {:cleared, ^ref} <- invoke(client, {finish, ref}, until) do
       case result do
         {:projection, id, observed, stored, times, now} ->
           if is_reference(id) and @freshness.current(observed, stored, "active", times, now) and
-               System.monotonic_time(:millisecond) < until, do: :member, else: :guest
+               System.monotonic_time(:millisecond) < until do
+            case intent do
+              :read -> :member
+              _ -> command(domain, {:continue, ref, id, intent}, until)
+            end
+          else
+            :guest
+          end
+
+        :unavailable ->
+          :unavailable
 
         status when status in [:denied, :no_session] ->
           :guest
