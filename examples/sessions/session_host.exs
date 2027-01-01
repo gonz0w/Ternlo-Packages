@@ -56,6 +56,9 @@ defmodule Packages.SessionHost do
     end
   end
 
+  def simulate_store_outage(host), do: call(host, :store_down)
+  def restore_store(host), do: call(host, :store_up)
+
   def consume(host, operation), do: call(host, {:consume, operation})
   def receipt(host, operation), do: call(host, {:receipt, operation})
 
@@ -142,11 +145,10 @@ defmodule Packages.SessionHost do
     if action == :close do
       {:stop, :normal, :ok, s}
     else
-      row = load(s)
       deadline = P.deadline(s.cap, limit)
 
       if is_integer(deadline) and P.now(s.cap) < deadline and Process.alive?(caller) do
-        dispatch(action, row, s, deadline)
+        request(action, s, deadline)
       else
         {:reply, :denied, s}
       end
@@ -155,6 +157,20 @@ defmodule Packages.SessionHost do
 
   def handle_call(_, _, s), do: {:reply, :denied, s}
 
+  # The synthetic outage is outside the row. Recovery reopens the same store.
+  defp request(:store_up, %{offline: true} = s, _) do
+    online = Map.delete(s, :offline)
+    # Drop pre-outage authority before any queued call can see the reopened row.
+    {:reply, :ok, save(online, %{load(online) | pending: nil})}
+  end
+
+  defp request(action, s, deadline) do
+    case load(s) do
+      :unavailable -> {:reply, :unavailable, s}
+      row -> dispatch(action, row, s, deadline)
+    end
+  end
+
   defp save(%{db: :memory} = s, row), do: Map.put(s, :row, row)
 
   defp save(s, row) do
@@ -162,6 +178,7 @@ defmodule Packages.SessionHost do
     s
   end
 
+  defp load(%{offline: true}), do: :unavailable
   defp load(%{db: :memory} = s), do: s.row
   defp load(s), do: :ets.lookup_element(s.db, :state, 2)
 
@@ -196,6 +213,8 @@ defmodule Packages.SessionHost do
     :ok = P.invalidate(s.cap)
     save(s, %{row | session: nil, pending: nil})
   end
+
+  defp dispatch(:store_down, _, s, _), do: {:reply, :ok, Map.put(s, :offline, true)}
 
   defp dispatch(:effects, row, s, _), do: {:reply, row.effects, s}
 

@@ -50,6 +50,33 @@ defmodule Packages.SessionTest do
       assert Host.effects(host) == 0
     end
 
+    test "#{store}: store outage after verification fences the operation across recovery" do
+      {host, op} = issued(@store)
+      :ok = Host.simulate_store_outage(host)
+      assert Host.consume(host, op) == :unavailable
+      assert Host.verify(host) == :unavailable
+      assert Host.receipt(host, op) == :unavailable
+
+      :ok = Host.restore_store(host)
+      assert Host.effects(host) == 0
+      assert Host.receipt(host, op) == :unknown
+      assert Host.consume(host, op) == :denied
+      assert Host.effects(host) == 0
+
+      assert {:ok, fresh} = Host.verify(host)
+      assert Host.consume(host, fresh) == :committed
+      assert Host.consume(host, fresh) == :denied
+      assert Host.effects(host) == 1
+
+      # Recovery preserves committed state even if no call observed the outage.
+      {:ok, pending} = Host.verify(host)
+      :ok = Host.simulate_store_outage(host)
+      :ok = Host.restore_store(host)
+      assert Host.consume(host, pending) == :denied
+      assert Host.receipt(host, fresh) == :committed
+      assert Host.effects(host) == 1
+    end
+
     test "#{store}: unchanged authority permits exactly one effect" do
       {:ok, host} = Packages.SessionConsumer.open(@store)
       :ok = Host.issue(host)
