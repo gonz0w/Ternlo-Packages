@@ -195,6 +195,43 @@ defmodule Packages.OfflineBoardTest do
       assert Web.board(d) == ["first", "second"]
     end
 
+    test "#{store}: a lost acknowledgement reply keeps the coordinator blocked" do
+      {d, _} = opened(@store)
+      {:ok, id} = Web.form(d, :current)
+      {:ok, ticket} = Web.prepare(d, :current, :current, "first")
+      assert Web.commit(d, ticket, :drop_reply) == :unknown
+      assert Web.receipt(d, id, :drop_ack_reply) == :unknown
+
+      # Only the owner has cleared its restriction. Give it a valid proof so
+      # a missing proof cannot explain the coordinator's refusal to prepare.
+      assert_owner_accepts_form(d)
+      assert Web.form(d, :current) == :denied
+
+      {other, _} = opened(@store)
+      {:ok, unrelated} = Web.form(other, :current)
+      {:ok, separate} = Web.prepare(other, :current, :current, "unrelated")
+      assert Web.commit(other, separate) == :committed
+      assert Web.receipt(other, unrelated) == :committed
+      assert Web.receipt(d, unrelated) == :unknown
+      :ok = Web.close(other)
+
+      assert Web.form(d, :current) == :denied
+      assert Web.prepare(d, :current, :current, "retry") == :denied
+      assert Web.commit(d, ticket) == :denied
+      assert Web.board(d) == ["first"]
+      assert Web.effects(d) == 1
+
+      assert Web.receipt(d, id) == :committed
+      {:ok, fresh} = Web.form(d, :current)
+      refute fresh == id
+      {:ok, next} = Web.prepare(d, :current, :current, "second")
+      assert Web.commit(d, next) == :committed
+      assert Web.commit(d, next) == :denied
+      assert Web.board(d) == ["first", "second"]
+      assert Web.effects(d) == 2
+      :ok = Web.close(d)
+    end
+
     test "#{store}: previously issued proof cannot cross a new session" do
       {d, _} = opened(@store)
       {:ok, _} = Web.form(d, :current)
@@ -277,6 +314,22 @@ defmodule Packages.OfflineBoardTest do
       assert Web.receipt(d, id) == :committed
       assert Web.board(d) == ["once"]
     end
+  end
+
+  # Ordered after the acknowledgement, this owner-only probe
+  # succeeds only if the receipt no longer blocks a form grant.
+  defp assert_owner_accepts_form({owner, key, client}) do
+    ref = make_ref()
+    until = System.monotonic_time(:millisecond) + 2_000
+    {:ready, ^ref} = GenServer.call(client, {:arm, ref, :current, until}, 1_000)
+
+    {:projection, op, observed, stored, times, now} =
+      GenServer.call(owner, {key, {:visit, ref, :form}, until}, 1_000)
+
+    {:cleared, ^ref} = GenServer.call(client, {:finish, ref}, 1_000)
+    assert :"packages.freshness".current(observed, stored, "active", times, now)
+    action = {:continue, ref, op, {:form, :publish}}
+    {:ok, _} = GenServer.call(owner, {key, {:board, action}, until}, 1_000)
   end
 
   defp opened(store) do

@@ -68,11 +68,11 @@ defmodule Packages.OfflineSession do
 
   def board(domain), do: command(domain, :board)
 
-  def receipt(domain, id) do
+  def receipt(domain, id, mode \\ :reply) when mode in [:reply, :drop_ack_reply] do
     until = deadline()
 
     case command(domain, {:reconcile, id}, until) do
-      :committed -> acknowledge(domain, id, until)
+      :committed -> acknowledge(domain, id, until, mode)
       status -> status
     end
   end
@@ -109,8 +109,12 @@ defmodule Packages.OfflineSession do
   defp fence({owner, key, _}), do: {__MODULE__, owner, key}
   defp pending?(domain), do: Process.get(fence(domain)) != nil
 
-  defp acknowledge(domain, id, until) do
-    case command(domain, {:acknowledge, id}, until) do
+  defp acknowledge(domain, id, until, mode \\ :reply) do
+    # Simulate losing the reply after the owner has acknowledged the receipt.
+    reply = command(domain, {:acknowledge, id}, until)
+    observed = if mode == :drop_ack_reply and reply == :ok, do: :unknown, else: reply
+
+    case observed do
       :ok ->
         if Process.get(fence(domain)) == id, do: Process.delete(fence(domain))
         :committed
